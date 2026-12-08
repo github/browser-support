@@ -60,6 +60,7 @@ export const baseSupport =
   'requestSubmit' in HTMLFormElement.prototype &&
   'canParse' in URL &&
   'parse' in URL &&
+  'bytes' in Request.prototype &&
   'reportError' in globalThis &&
   // 'requestIdleCallback' in window && // Polyfilled
   true
