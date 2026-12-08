@@ -6,7 +6,7 @@ If you would like to see what features the browser you are currently using imple
 
 ### How is this used on GitHub?
 
-We use all of these polyfills on GitHub.com. We also use the `isSupported()` function to determine if the browser meets a minimum set of functionality which we expect, browser that return false from `isSupported()` do not send errors or statistics to our backend monitoring.
+We use all of these polyfills on GitHub.com. We also use the `isSupported()` function to determine if the browser meets a minimum set of functionality which we expect; browsers that return `false` from `isSupported()` are excluded from error reporting and browser performance monitoring.
 
 ## Installation
 
