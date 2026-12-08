@@ -35,9 +35,20 @@ export const baseSupport =
   'at' in String.prototype &&
   'at' in Array.prototype &&
   'hasOwn' in Object &&
+  // ES2023
+  'toSorted' in Array.prototype &&
+  'toReversed' in Array.prototype &&
+  'toSpliced' in Array.prototype &&
+  'with' in Array.prototype &&
+  'findLast' in Array.prototype &&
+  'findLastIndex' in Array.prototype &&
+  // ES2024
+  'toWellFormed' in String.prototype &&
+  'isWellFormed' in String.prototype &&
   // ESNext
   'abort' in AbortSignal &&
   'timeout' in AbortSignal &&
+  'any' in AbortSignal &&
   // DOM / HTML and other specs
   typeof queueMicrotask === 'function' &&
   typeof HTMLDialogElement === 'function' &&
@@ -47,6 +58,9 @@ export const baseSupport =
   'randomUUID' in crypto &&
   'replaceChildren' in Element.prototype &&
   'requestSubmit' in HTMLFormElement.prototype &&
+  'canParse' in URL &&
+  'parse' in URL &&
+  'reportError' in globalThis &&
   // 'requestIdleCallback' in window && // Polyfilled
   true
 
