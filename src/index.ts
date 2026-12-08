@@ -1,5 +1,7 @@
 import * as requestIdleCallback from './requestidlecallback.js'
 import * as commandAndCommandFor from 'invokers-polyfill/fn'
+import * as promiseTry from './promise-try.js'
+import * as iteratorHelpers from './iterator-helpers.js'
 
 let supportsModalPseudo = false
 try {
@@ -58,6 +60,8 @@ export const baseSupport =
 export const polyfills = {
   requestIdleCallback,
   commandAndCommandFor,
+  promiseTry,
+  iteratorHelpers,
 }
 
 export function isSupported() {
