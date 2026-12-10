@@ -65,6 +65,13 @@ The support target is the `browserslist` field in `package.json` (`baseline wide
 
 `npm run check:features` (runs in `pretest`) compares that target with MDN browser-compat-data and fails when a target browser lacks a feature that `baseSupport` requires. It warns, without failing, when a polyfill is no longer needed by any target. The browser tests fail when the polyfills listed in `scripts/features.json` differ from the ones registered in `polyfills`.
 
+Keeping the target current is automated:
+
+- Dependabot bumps `@mdn/browser-compat-data`, `browserslist` and `baseline-browser-mapping` daily in a single PR. If the new data reveals a gap, `npm test` fails on that PR.
+- The daily `sync-polyfills` workflow runs `npm run sync:polyfills`, which removes every polyfill no target needs (code, tests, dependency, manifest entry and docs row) and opens or updates a PR. If `main` has a gap, it opens or comments on an issue instead, since a bot can't write a missing polyfill.
+
+PRs opened with `GITHUB_TOKEN` don't trigger other workflows, so `sync-polyfills` runs `npm test` before pushing. The repository (or organization) setting "Allow GitHub Actions to create and approve pull requests" must be enabled for it to open PRs.
+
 ## Contributing
 
 ### Adding polyfills
