@@ -79,21 +79,26 @@ jobs:
           git switch -C "$BRANCH"
           git add --all
           git commit --message 'Remove polyfills no longer needed by the browser support target'
-          # Skip when the open branch already holds this exact tree, so reruns don't churn the pull request.
+          # Skip the push and the pull request edit when the branch already holds this exact tree, so reruns don't churn it.
+          pushed=true
           if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
             git fetch --no-tags origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
             remote_sha=$(git rev-parse "origin/$BRANCH")
             if [ "$(git rev-parse "origin/$BRANCH^{tree}")" = "$(git rev-parse 'HEAD^{tree}')" ]; then
-              echo "origin/$BRANCH already has the generated tree ($remote_sha); skipping push and pull request update."
-              exit 0
+              echo "origin/$BRANCH already has the generated tree ($remote_sha); skipping push."
+              pushed=false
+            else
+              git push --force-with-lease="$BRANCH:$remote_sha" origin "HEAD:$BRANCH"
             fi
-            git push --force-with-lease="$BRANCH:$remote_sha" origin "HEAD:$BRANCH"
           else
             git push origin "HEAD:$BRANCH"
           fi
+          # Still look for a pull request when nothing was pushed: an earlier run may have pushed but failed to create it.
           number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
           if [ -n "$number" ]; then
-            gh pr edit "$number" --body-file "$RUNNER_TEMP/pr-body.md"
+            if [ "$pushed" = true ]; then
+              gh pr edit "$number" --body-file "$RUNNER_TEMP/pr-body.md"
+            fi
           else
             base=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)
             gh pr create --base "$base" --head "$BRANCH" \
