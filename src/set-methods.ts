@@ -17,9 +17,17 @@ export function union<T>(this: Set<T>, other: SetLike<T>): Set<T> {
 /*#__PURE__*/
 export function intersection<T>(this: Set<T>, other: SetLike<T>): Set<T> {
   const result = new Set<T>()
-  for (const value of this) {
-    if (other.has(value)) {
-      result.add(value)
+  if (this.size <= other.size) {
+    for (const value of this) {
+      if (other.has(value)) {
+        result.add(value)
+      }
+    }
+  } else {
+    for (const value of other.keys()) {
+      if (this.has(value)) {
+        result.add(value)
+      }
     }
   }
   return result

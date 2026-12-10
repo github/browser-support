@@ -47,6 +47,23 @@ describe('Set methods', () => {
       expect([...result].sort()).to.eql([2, 3])
     })
 
+    it('iterates this in order when this is not larger than other', () => {
+      const result = intersection.call(new Set([1, 2, 3]), new Set([3, 2]))
+      expect([...result]).to.eql([3, 2])
+      expect([...intersection.call(new Set([1, 2, 3]), new Set([3, 2, 1]))]).to.eql([1, 2, 3])
+    })
+
+    it('iterates other in order when this is larger than other', () => {
+      const result = intersection.call(new Set([3, 2]), new Set([1, 2, 3]))
+      expect([...result]).to.eql([3, 2])
+      expect([...intersection.call(new Set([1, 2, 3, 4]), new Set([4, 1]))]).to.eql([4, 1])
+    })
+
+    it('does not add duplicates when other yields repeated keys', () => {
+      const other = {size: 1, has: () => true, keys: () => [2, 2][Symbol.iterator]()}
+      expect([...intersection.call(new Set([1, 2, 3]), other)]).to.eql([2])
+    })
+
     it('returns empty set when no common elements', () => {
       const a = new Set([1, 2])
       const b = new Set([3, 4])
