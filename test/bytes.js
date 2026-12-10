@@ -79,14 +79,14 @@ describe('bytes', () => {
       }
     })
 
-    it('installs a non-enumerable, writable, configurable method', () => {
+    it('installs an enumerable, writable, configurable method', () => {
       for (const {proto} of Object.values(hosts)) delete proto.bytes
       apply()
       for (const {proto} of Object.values(hosts)) {
         expect(Object.getOwnPropertyDescriptor(proto, 'bytes')).to.eql({
           value: bytes,
           writable: true,
-          enumerable: false,
+          enumerable: true,
           configurable: true,
         })
       }

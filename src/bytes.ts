@@ -22,7 +22,7 @@ export function apply(): void {
   // Each prototype is patched on its own: browsers shipped Request/Response.bytes before Blob.bytes
   for (const proto of prototypes()) {
     if (typeof proto['bytes'] !== 'function') {
-      Object.defineProperty(proto, 'bytes', {value: bytes, writable: true, configurable: true})
+      Object.defineProperty(proto, 'bytes', {value: bytes, enumerable: true, writable: true, configurable: true})
     }
   }
 }
