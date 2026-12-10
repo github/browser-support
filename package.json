@@ -26,6 +26,7 @@
         "build": "tsc --build",
         "check": "tsc --noEmit",
         "check:features": "node scripts/check-features.js",
+        "sync:polyfills": "node scripts/remove-unneeded-polyfills.js",
         "lint": "eslint . --ignore-path .gitignore",
         "pretest": "npm run lint && npm run check && npm run check:features",
         "test": "wtr",
