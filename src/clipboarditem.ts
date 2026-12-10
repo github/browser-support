@@ -27,6 +27,8 @@ export class ClipboardItem {
   }
 }
 
+// Chrome/Edge 98-132 have a native ClipboardItem that only accepts Blob (or Promise<Blob>) values, which can't be
+// detected synchronously, so callers should pass Blob values. This polyfill only covers browsers without ClipboardItem.
 export function isSupported(): boolean {
   try {
     new globalThis.ClipboardItem({'text/plain': Promise.resolve('')})
