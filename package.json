@@ -25,8 +25,9 @@
     "scripts": {
         "build": "tsc --build",
         "check": "tsc --noEmit",
+        "check:features": "node scripts/check-features.js",
         "lint": "eslint . --ignore-path .gitignore",
-        "pretest": "npm run lint && npm run check",
+        "pretest": "npm run lint && npm run check && npm run check:features",
         "test": "wtr",
         "prepack": "npm run build",
         "postpublish": "npm publish --ignore-scripts --@github:registry='https://npm.pkg.github.com'"

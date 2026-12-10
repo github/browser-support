@@ -26,6 +26,16 @@
       }
     },
     {
+      "files": "scripts/*.js",
+      "env": {
+        "node": true
+      },
+      "rules": {
+        "no-console": "off",
+        "import/no-nodejs-modules": "off"
+      }
+    },
+    {
       "files": "*.cjs",
       "env": {
         "node": true

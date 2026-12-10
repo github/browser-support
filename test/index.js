@@ -1,5 +1,6 @@
 import {expect} from 'chai'
-import {apply, baseSupport, isPolyfilled, isSupported} from '../src/index.ts'
+import {apply, baseSupport, isPolyfilled, isSupported, polyfills} from '../src/index.ts'
+import {features} from '../scripts/features.js'
 
 describe('index', () => {
   it('has standard isSupported, isPolyfilled, apply API', () => {
@@ -11,28 +12,36 @@ describe('index', () => {
     expect(isPolyfilled()).to.equal(false)
   })
 
-  describe('baseSupport floor', () => {
-    const requiredFeatures = [
-      ['Array.prototype.toSorted', Array.prototype, 'toSorted'],
-      ['Array.prototype.toReversed', Array.prototype, 'toReversed'],
-      ['Array.prototype.toSpliced', Array.prototype, 'toSpliced'],
-      ['Array.prototype.with', Array.prototype, 'with'],
-      ['Array.prototype.findLast', Array.prototype, 'findLast'],
-      ['Array.prototype.findLastIndex', Array.prototype, 'findLastIndex'],
-      ['String.prototype.toWellFormed', String.prototype, 'toWellFormed'],
-      ['String.prototype.isWellFormed', String.prototype, 'isWellFormed'],
-      ['AbortSignal.any', AbortSignal, 'any'],
-      ['URL.canParse', URL, 'canParse'],
-      ['globalThis.reportError', globalThis, 'reportError'],
-    ]
+  describe('feature manifest', () => {
+    const polyfillFeatures = features.filter(feature => feature.kind === 'polyfill')
 
-    for (const [label, target, prop] of requiredFeatures) {
-      it(`returns false when ${label} is absent`, async () => {
+    it('lists exactly the registered polyfills', () => {
+      expect(polyfillFeatures.map(feature => feature.polyfill).sort()).to.deep.equal(Object.keys(polyfills).sort())
+    })
+
+    for (const feature of polyfillFeatures) {
+      it(`${feature.name} polyfill exposes isSupported, isPolyfilled, apply`, () => {
+        const polyfill = polyfills[feature.polyfill]
+        expect(polyfill, `polyfills.${feature.polyfill}`).to.not.equal(undefined)
+        expect(polyfill.isSupported).to.be.a('function')
+        expect(polyfill.isPolyfilled).to.be.a('function')
+        expect(polyfill.apply).to.be.a('function')
+      })
+    }
+  })
+
+  describe('baseSupport floor', () => {
+    for (const {
+      name,
+      global: [path, prop],
+    } of features.filter(feature => feature.kind === 'native' && feature.global)) {
+      it(`returns false when ${name} is absent`, async () => {
+        const target = path.split('.').reduce((object, key) => object[key], globalThis)
         const descriptor = Object.getOwnPropertyDescriptor(target, prop)
-        expect(descriptor, `${label} should exist on the test browser`).to.not.equal(undefined)
+        expect(descriptor, `${name} should exist on the test browser`).to.not.equal(undefined)
         delete target[prop]
         try {
-          const fresh = await import(`../src/index.ts?missing=${encodeURIComponent(label)}`)
+          const fresh = await import(`../src/index.ts?missing=${encodeURIComponent(name)}`)
           expect(fresh.baseSupport).to.equal(false)
           expect(fresh.isSupported()).to.equal(false)
         } finally {
