@@ -76,6 +76,14 @@
     ]
   },
   {
+    "kind": "polyfill",
+    "name": "URL.parse()",
+    "polyfill": "urlParse",
+    "bcd": [
+      "api.URL.parse_static"
+    ]
+  },
+  {
     "kind": "native",
     "name": "globalThis",
     "bcd": [

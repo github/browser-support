@@ -5,6 +5,7 @@ import * as iteratorHelpers from './iterator-helpers.js'
 import * as setMethods from './set-methods.js'
 import * as clipboardItem from './clipboarditem.js'
 import * as navigatorClipboard from './navigator-clipboard.js'
+import * as urlParse from './url-parse.js'
 
 let supportsModalPseudo = false
 try {
@@ -66,6 +67,7 @@ export const polyfills = {
   setMethods,
   clipboardItem,
   navigatorClipboard,
+  urlParse,
 }
 
 export function isSupported() {
