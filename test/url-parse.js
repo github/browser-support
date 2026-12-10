@@ -59,6 +59,66 @@ describe('URL.parse', () => {
       expect(URL.parse('nope')).to.equal(null)
     })
 
+    describe('argument handling', () => {
+      beforeEach(() => {
+        delete URL.parse
+        apply()
+        expect(isPolyfilled()).to.equal(true)
+      })
+
+      it('has length 1 like the native method', () => {
+        expect(URL.parse.length).to.equal(1)
+      })
+
+      it('throws a TypeError when called with no arguments', () => {
+        expect(() => URL.parse()).to.throw(TypeError)
+      })
+
+      it('treats an explicit undefined url as the string "undefined"', () => {
+        expect(URL.parse(undefined)).to.equal(null)
+        expect(URL.parse(undefined, 'https://example.com/dir/').href).to.equal('https://example.com/dir/undefined')
+      })
+
+      it('throws a TypeError for a Symbol url or base', () => {
+        expect(() => URL.parse(Symbol('url'))).to.throw(TypeError)
+        expect(() => URL.parse('/path', Symbol('base'))).to.throw(TypeError)
+      })
+
+      it('propagates errors thrown while converting url or base to a string', () => {
+        const error = new Error('boom')
+        const throwing = {
+          toString() {
+            throw error
+          },
+        }
+        expect(() => URL.parse(throwing)).to.throw(error)
+        expect(() => URL.parse('/path', throwing)).to.throw(error)
+      })
+
+      it('converts url before base', () => {
+        const calls = []
+        const record = name => ({
+          toString() {
+            calls.push(name)
+            return 'https://example.com/'
+          },
+        })
+        URL.parse(record('url'), record('base'))
+        expect(calls).to.eql(['url', 'base'])
+      })
+
+      it('converts non-string values to strings', () => {
+        expect(URL.parse({toString: () => 'https://example.com/x'}).href).to.equal('https://example.com/x')
+        expect(URL.parse('/x', {toString: () => 'https://example.com/'}).href).to.equal('https://example.com/x')
+      })
+
+      it('still returns null for an invalid URL and parses valid ones', () => {
+        expect(URL.parse('not a url')).to.equal(null)
+        expect(URL.parse('/path', 'not a base')).to.equal(null)
+        expect(URL.parse('/path', 'https://example.com/other').href).to.equal('https://example.com/path')
+      })
+    })
+
     it('leaves a native URL.parse alone', () => {
       if (!descriptor) return
       apply()
