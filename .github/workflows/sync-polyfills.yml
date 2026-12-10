@@ -65,8 +65,13 @@ jobs:
               [ -z "$number" ] || gh issue close "$number" --comment 'Resolved: the daily Sync polyfills workflow no longer finds this.'
             elif [ -z "$number" ]; then
               gh issue create --title "$1" --body-file "$2"
-            elif [ "$(sed 's/[[:space:]]*$//' "$2")" != "$(gh issue view "$number" --json body --jq .body | sed 's/[[:space:]]*$//')" ]; then
-              gh issue edit "$number" --body-file "$2"
+            else
+              # A bare assignment keeps bash -e's exit check, which a substitution inside [ ] would lose.
+              local current
+              current=$(gh issue view "$number" --json body --jq .body)
+              if [ "$(sed 's/[[:space:]]*$//' "$2")" != "$(printf '%s\n' "$current" | sed 's/[[:space:]]*$//')" ]; then
+                gh issue edit "$number" --body-file "$2"
+              fi
             fi
           }
 
