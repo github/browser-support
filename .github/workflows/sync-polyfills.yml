@@ -60,7 +60,7 @@ jobs:
           # upsert TITLE [BODY_FILE]: create or update the open issue when BODY_FILE is given, else close it as resolved.
           upsert() {
             local number
-            number=$(TITLE="$1" gh issue list --state open --search "in:title \"$1\"" --json number,title --jq '.[] | select(.title == env.TITLE) | .number' | head -n 1)
+            number=$(TITLE="$1" gh issue list --state open --search "in:title \"$1\"" --json number,title --jq 'map(select(.title == env.TITLE))[0].number // empty')
             if [ -z "$2" ]; then
               [ -z "$number" ] || gh issue close "$number" --comment 'Resolved: the daily Sync polyfills workflow no longer finds this.'
             elif [ -z "$number" ]; then
@@ -72,11 +72,15 @@ jobs:
 
           if [ "$CHECK_OK" = false ]; then
             # A bot can't write a missing polyfill, so report the gap. Leave the removal issue alone: the codemod didn't run.
+            # Only the error lines go in: the rest of the output carries the date, so it would edit the issue daily.
+            # The "error baseline widely available (cutoff DATE)" summary line is dated too, and each gap has its own
+            # error line. A crash prints no error lines, so fall back to the full output.
+            grep '^error ' "$RUNNER_TEMP/check.txt" | grep -v '^error baseline widely available (cutoff ' > "$RUNNER_TEMP/gaps.txt" || cp "$RUNNER_TEMP/check.txt" "$RUNNER_TEMP/gaps.txt"
             {
               echo "A bot can't write a missing polyfill. \`npm run check:features\` fails on the default branch:"
               echo
               echo '```'
-              cat "$RUNNER_TEMP/check.txt"
+              cat "$RUNNER_TEMP/gaps.txt"
               echo '```'
             } > "$RUNNER_TEMP/gap.md"
             upsert "$GAP_TITLE" "$RUNNER_TEMP/gap.md"
