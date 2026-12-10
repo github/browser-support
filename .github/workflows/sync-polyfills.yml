@@ -79,7 +79,18 @@ jobs:
           git switch -C "$BRANCH"
           git add --all
           git commit --message 'Remove polyfills no longer needed by the browser support target'
-          git push --force origin "HEAD:$BRANCH"
+          # Skip when the open branch already holds this exact tree, so reruns don't churn the pull request.
+          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+            git fetch --no-tags origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+            remote_sha=$(git rev-parse "origin/$BRANCH")
+            if [ "$(git rev-parse "origin/$BRANCH^{tree}")" = "$(git rev-parse 'HEAD^{tree}')" ]; then
+              echo "origin/$BRANCH already has the generated tree ($remote_sha); skipping push and pull request update."
+              exit 0
+            fi
+            git push --force-with-lease="$BRANCH:$remote_sha" origin "HEAD:$BRANCH"
+          else
+            git push origin "HEAD:$BRANCH"
+          fi
           number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
           if [ -n "$number" ]; then
             gh pr edit "$number" --body-file "$RUNNER_TEMP/pr-body.md"
