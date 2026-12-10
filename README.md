@@ -63,7 +63,7 @@ During upgrades, it is crucial to ensure that browser error reporting to Sentry 
 
 The support target is the `browserslist` field in `package.json` (`baseline widely available`). It moves with the calendar, so the floor rises over time even with a fixed lockfile.
 
-`npm run check:features` (runs in `pretest`) compares that target with MDN browser-compat-data and fails when a target browser lacks a feature that `baseSupport` requires. It warns, without failing, when a polyfill is no longer needed by any target. The browser tests fail when the polyfills listed in `scripts/features.js` differ from the ones registered in `polyfills`.
+`npm run check:features` (runs in `pretest`) compares that target with MDN browser-compat-data and fails when a target browser lacks a feature that `baseSupport` requires. It warns, without failing, when a polyfill is no longer needed by any target. The browser tests fail when the polyfills listed in `scripts/features.json` differ from the ones registered in `polyfills`.
 
 ## Contributing
 
@@ -71,13 +71,13 @@ The support target is the `browserslist` field in `package.json` (`baseline wide
 
 Please do not add any polyfills for ECMA features that are Stage 3 or below. We _only_ wish to polyfill features from ECMAScript that are Stage 4 (about to be included in a new years specification) or already specified.
 
-Every polyfill needs a `polyfill` entry in `scripts/features.js` listing the browser-compat-data keys it provides.
+Every polyfill needs a `polyfill` entry in `scripts/features.json` listing the browser-compat-data keys it provides.
 
 ### Removing polyfills
 
 Polyfills should only be removed after consulting with the `@github/web-systems` who will determine if a polyfill can be removed. This code is designed to be kept lightweight, we do not want to ship dozens of kb of polyfills. `npm run check:features` warns when no target needs a polyfill any more.
 
-As a polyfill is removed, it may be worth adding feature detection to the `baseSupport` const, to ensure that our baseline moves with our browser support matrix. Every `baseSupport` check needs a `native` entry in `scripts/features.js`; update that file whenever a polyfill or check is added or removed.
+As a polyfill is removed, it may be worth adding feature detection to the `baseSupport` const, to ensure that our baseline moves with our browser support matrix. Every `baseSupport` check needs a `native` entry in `scripts/features.json`; update that file whenever a polyfill or check is added or removed.
 
 ## License
 

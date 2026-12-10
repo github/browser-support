@@ -1,6 +1,6 @@
 import {expect} from 'chai'
 import {apply, baseSupport, isPolyfilled, isSupported, polyfills} from '../src/index.ts'
-import {features} from '../scripts/features.js'
+import features from '../scripts/features.json'
 
 describe('index', () => {
   it('has standard isSupported, isPolyfilled, apply API', () => {
