@@ -1,7 +1,7 @@
 // Removes every polyfill that no browser in the browserslist target needs any more:
 // its import and registration in src/index.ts, its source and test (or npm dependency),
 // its scripts/features.json entry and its docs/index.html row. Run via `npm run sync:polyfills`.
-// Writes a Markdown PR body to $PR_BODY_PATH (stdout when unset). Progress goes to stderr.
+// Writes a Markdown summary to $SUMMARY_PATH (stdout when unset). Progress goes to stderr.
 // All edits are computed before any file is touched, so a missing edit site aborts without half-editing.
 import {execFileSync} from 'node:child_process'
 import {existsSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
@@ -90,6 +90,6 @@ const body = [
   '',
 ].join('\n')
 
-if (process.env.PR_BODY_PATH) writeFileSync(process.env.PR_BODY_PATH, body)
+if (process.env.SUMMARY_PATH) writeFileSync(process.env.SUMMARY_PATH, body)
 else process.stdout.write(body)
 console.error(`Removed ${removable.length} polyfill(s): ${removable.map(({feature}) => feature.name).join(', ')}`)

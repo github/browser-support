@@ -72,9 +72,7 @@ Polyfills beyond that contract (`URL.parse()`, `bytes()`) are kept because devel
 Keeping the target current is automated:
 
 - Dependabot bumps `@mdn/browser-compat-data`, `browserslist`, `baseline-browser-mapping` and `web-features` daily in a single PR. If the new data reveals a gap, `npm test` fails on that PR.
-- The daily `sync-polyfills` workflow runs `npm run sync:polyfills`, which removes every polyfill no target needs (code, tests, dependency, manifest entry and docs row) and opens or updates a PR. If `main` has a gap, it opens or comments on an issue instead, since a bot can't write a missing polyfill.
-
-PRs opened with `GITHUB_TOKEN` don't trigger other workflows, so `sync-polyfills` runs `npm test` before pushing. The repository (or organization) setting "Allow GitHub Actions to create and approve pull requests" must be enabled for it to open PRs.
+- The daily `sync-polyfills` workflow opens a "Polyfills can be removed" issue when some polyfill is no longer needed by any target, listing them with the result of `npm test` after removal. A maintainer runs `npm run sync:polyfills` (which removes every such polyfill: code, tests, dependency, manifest entry and docs row), then `npm test`, and opens a PR. If `main` has a gap, the workflow opens a "Browser support target is missing features" issue instead, since a bot can't write a missing polyfill. It updates an open issue when its content changes and closes it once resolved.
 
 ## Contributing
 
