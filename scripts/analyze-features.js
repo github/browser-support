@@ -42,14 +42,21 @@ const compare = (a, b) => {
 
 const lookup = key => key.split('.').reduce((node, part) => node?.[part], bcd)?.__compat
 
-// Earliest unflagged, unprefixed, complete, still-present implementation; undefined when there is none.
-function addedIn(compat, browserId) {
+const isVersion = v => typeof v === 'string' && v !== 'preview'
+
+// Earliest unflagged, unprefixed, complete implementation that is still present in `floorVersion`
+// (a later `version_removed` doesn't matter); undefined when there is none.
+function addedIn(compat, browserId, floorVersion) {
   const versions = [compat.support[browserId] ?? []]
     .flat()
-    .filter(s => !(s.flags || s.prefix || s.alternative_name || s.partial_implementation || s.version_removed))
-    .map(s => s.version_added)
-    .filter(v => typeof v === 'string' && v !== 'preview')
-    .map(v => v.replace('≤', ''))
+    .filter(s => !(s.flags || s.prefix || s.alternative_name || s.partial_implementation))
+    .filter(s => isVersion(s.version_added))
+    .filter(
+      s =>
+        s.version_removed === undefined ||
+        (isVersion(s.version_removed) && compare(s.version_removed.replace('≤', ''), floorVersion) > 0),
+    )
+    .map(s => s.version_added.replace('≤', ''))
   return versions.sort(compare)[0]
 }
 
@@ -89,7 +96,7 @@ export function analyzeFeatures() {
     const gaps = []
     const added = []
     for (const [browser, version] of floor) {
-      const perKey = compats.map(compat => addedIn(compat, BCD_BROWSERS[browser]))
+      const perKey = compats.map(compat => addedIn(compat, BCD_BROWSERS[browser], version))
       const latest = perKey.includes(undefined) ? undefined : perKey.sort(compare).at(-1)
       added.push([browser, latest])
       if (latest === undefined || compare(latest, version) > 0) {
