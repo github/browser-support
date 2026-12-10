@@ -18,6 +18,13 @@ const restore = () => {
   }
 }
 
+// Stands in for a browser's native method, so tests don't depend on which browser runs them.
+const defineNative = proto => {
+  function bytes() {}
+  Object.defineProperty(proto, 'bytes', {value: bytes, enumerable: true, writable: true, configurable: true})
+  return bytes
+}
+
 // The polyfilled method of a host, installed over whatever the browser ships.
 const polyfilled = name => {
   for (const {proto} of Object.values(hosts)) delete proto.bytes
@@ -98,13 +105,16 @@ describe('bytes', () => {
     })
 
     it('only patches the prototypes that lack bytes', () => {
-      const native = hosts.Response.proto.bytes
       delete hosts.Blob.proto.bytes
+      const nativeRequest = defineNative(hosts.Request.proto)
+      const nativeResponse = defineNative(hosts.Response.proto)
+      expect(isSupported()).to.equal(false)
       apply()
       expect(hosts.Blob.proto.bytes).to.be.a('function')
-      expect(hosts.Response.proto.bytes).to.equal(native)
+      expect(hosts.Request.proto.bytes).to.equal(nativeRequest)
+      expect(hosts.Response.proto.bytes).to.equal(nativeResponse)
       expect(isSupported()).to.equal(true)
-      if (typeof native === 'function') expect(isPolyfilled()).to.equal(false)
+      expect(isPolyfilled()).to.equal(false)
     })
 
     for (const [name, {proto, create}] of Object.entries(hosts)) {
@@ -130,9 +140,10 @@ describe('bytes', () => {
     }
 
     it('leaves native methods alone', () => {
-      const before = Object.values(hosts).map(({proto}) => proto.bytes)
+      const natives = Object.values(hosts).map(({proto}) => [proto, defineNative(proto)])
       apply()
-      expect(Object.values(hosts).map(({proto}) => proto.bytes)).to.eql(before)
+      for (const [proto, native] of natives) expect(proto.bytes).to.equal(native)
+      expect(isPolyfilled()).to.equal(false)
     })
   })
 })
