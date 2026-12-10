@@ -45,37 +45,6 @@
   },
   {
     "kind": "polyfill",
-    "name": "Set methods",
-    "polyfill": "setMethods",
-    "bcd": [
-      "javascript.builtins.Set.union",
-      "javascript.builtins.Set.intersection",
-      "javascript.builtins.Set.difference",
-      "javascript.builtins.Set.symmetricDifference",
-      "javascript.builtins.Set.isSubsetOf",
-      "javascript.builtins.Set.isSupersetOf",
-      "javascript.builtins.Set.isDisjointFrom"
-    ]
-  },
-  {
-    "kind": "polyfill",
-    "name": "ClipboardItem",
-    "polyfill": "clipboardItem",
-    "bcd": [
-      "api.ClipboardItem"
-    ]
-  },
-  {
-    "kind": "polyfill",
-    "name": "navigator.clipboard read/write",
-    "polyfill": "navigatorClipboard",
-    "bcd": [
-      "api.Clipboard.read",
-      "api.Clipboard.write"
-    ]
-  },
-  {
-    "kind": "polyfill",
     "name": "URL.parse()",
     "polyfill": "urlParse",
     "bcd": [

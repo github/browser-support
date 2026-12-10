@@ -2,9 +2,6 @@ import * as requestIdleCallback from './requestidlecallback.js'
 import * as commandAndCommandFor from 'invokers-polyfill/fn'
 import * as promiseTry from './promise-try.js'
 import * as iteratorHelpers from './iterator-helpers.js'
-import * as setMethods from './set-methods.js'
-import * as clipboardItem from './clipboarditem.js'
-import * as navigatorClipboard from './navigator-clipboard.js'
 import * as urlParse from './url-parse.js'
 import * as bytes from './bytes.js'
 
@@ -65,9 +62,6 @@ export const polyfills = {
   commandAndCommandFor,
   promiseTry,
   iteratorHelpers,
-  setMethods,
-  clipboardItem,
-  navigatorClipboard,
   urlParse,
   bytes,
 }
