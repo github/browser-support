@@ -287,6 +287,90 @@ describe('Iterator helpers', () => {
     })
   })
 
+  describe('Iterator.from (polyfill implementation)', () => {
+    // Native Iterator.from is removed so apply() installs the polyfilled one.
+    let nativeFrom
+    let from
+    before(() => {
+      nativeFrom = Object.getOwnPropertyDescriptor(globalThis.Iterator, 'from')
+      delete globalThis.Iterator.from
+      apply()
+      from = globalThis.Iterator.from
+      expect(from).to.not.equal(nativeFrom.value)
+    })
+    after(() => {
+      Object.defineProperty(globalThis.Iterator, 'from', nativeFrom)
+    })
+
+    it('wraps a bare {next} object and calls next with the original receiver', () => {
+      const thisValues = []
+      let i = 0
+      const bare = {
+        next() {
+          thisValues.push(this)
+          return i < 3 ? {done: false, value: i++} : {done: true, value: undefined}
+        },
+      }
+      const wrapped = from(bare)
+      expect(wrapped).to.not.equal(bare)
+      expect(wrapped).to.be.instanceOf(globalThis.Iterator)
+      expect(wrapped.map(x => x * 2).toArray()).to.eql([0, 2, 4])
+      expect(thisValues.length).to.be.greaterThan(0)
+      for (const t of thisValues) expect(t).to.equal(bare)
+    })
+
+    it('does not throw for a bare {next} object that is immediately done', () => {
+      expect(from({next: () => ({done: true})}).toArray()).to.eql([])
+    })
+
+    it('wraps a bare iterator returned from Symbol.iterator', () => {
+      const bare = {
+        next() {
+          return {done: true, value: undefined}
+        },
+      }
+      const wrapped = from({[Symbol.iterator]: () => bare})
+      expect(wrapped).to.not.equal(bare)
+      expect(wrapped.toArray()).to.eql([])
+    })
+
+    it('returns iterators inheriting from Iterator.prototype with the same identity', () => {
+      const arrayIter = [1, 2][Symbol.iterator]()
+      expect(from(arrayIter)).to.equal(arrayIter)
+      const gen = arrayIterator([1])
+      expect(from(gen)).to.equal(gen)
+    })
+
+    it('forwards return() to the underlying return when present', () => {
+      const bare = {
+        calls: 0,
+        next: () => ({done: false, value: 1}),
+        return() {
+          this.calls++
+          return {done: true, value: 'underlying'}
+        },
+      }
+      const wrapped = from(bare)
+      expect(wrapped.return()).to.eql({done: true, value: 'underlying'})
+      expect(bare.calls).to.equal(1)
+    })
+
+    it('returns {value: undefined, done: true} from return() when the underlying has none', () => {
+      const wrapped = from({next: () => ({done: false, value: 1})})
+      expect(wrapped.return()).to.eql({value: undefined, done: true})
+    })
+
+    it('iterates strings', () => {
+      expect(from('ab').toArray()).to.eql(['a', 'b'])
+    })
+
+    it('throws TypeError for non-object, non-string values', () => {
+      expect(() => from(5)).to.throw(TypeError)
+      expect(() => from(null)).to.throw(TypeError)
+      expect(() => from(undefined)).to.throw(TypeError)
+    })
+  })
+
   describe('chaining', () => {
     beforeEach(() => apply())
 

@@ -284,18 +284,38 @@ function find<T>(this: Iterator<T>, predicate: (value: T, index: number) => bool
 
 /*#__PURE__*/
 function iteratorFrom<T>(obj: Iterator<T> | Iterable<T>): Iterator<T> {
-  if (obj != null) {
-    // Check for iterator (an object with a .next method)
-    if (typeof obj === 'object' && 'next' in obj && typeof (obj as Iterator<T>).next === 'function') {
-      return obj as Iterator<T>
-    }
-    // Box primitives (e.g. strings) so we can check Symbol.iterator on them
-    const iterable = Object(obj) as {[Symbol.iterator]?: () => Iterator<T>}
-    if (Symbol.iterator in iterable && typeof iterable[Symbol.iterator] === 'function') {
-      return iterable[Symbol.iterator]!()
-    }
+  if ((typeof obj !== 'object' && typeof obj !== 'function' && typeof obj !== 'string') || obj === null) {
+    throw new TypeError('Object is not an iterator or iterable')
   }
-  throw new TypeError('Object is not an iterator or iterable')
+  const method = (obj as {[Symbol.iterator]?: unknown})[Symbol.iterator]
+  let iterator: Iterator<T>
+  if (method == null) {
+    iterator = obj as Iterator<T>
+  } else if (typeof method === 'function') {
+    iterator = method.call(obj) as Iterator<T>
+  } else {
+    throw new TypeError('Symbol.iterator is not a function')
+  }
+  if ((typeof iterator !== 'object' && typeof iterator !== 'function') || iterator === null) {
+    throw new TypeError('Iterator is not an object')
+  }
+  const next = iterator.next
+  const proto = (getIteratorPrototype() || helperPrototype) as object
+  if (proto.isPrototypeOf(iterator)) {
+    return iterator
+  }
+  const result = Object.create(proto) as Iterator<T>
+  result.next = function () {
+    return next.call(iterator)
+  }
+  result.return = function () {
+    const ret = iterator.return
+    if (ret == null) {
+      return {value: undefined, done: true} as IteratorReturnResult<undefined>
+    }
+    return ret.call(iterator) as IteratorResult<T>
+  }
+  return result
 }
 
 /*#__PURE__*/

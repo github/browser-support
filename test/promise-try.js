@@ -1,5 +1,8 @@
 import {expect} from 'chai'
-import {apply, isPolyfilled, isSupported, promiseTry} from '../src/promise-try.ts'
+import {apply, isPolyfilled, isSupported, promiseTry as unboundPromiseTry} from '../src/promise-try.ts'
+
+// Promise.try needs its receiver to be a constructor, so bind it as `Promise.try(...)` would.
+const promiseTry = unboundPromiseTry.bind(Promise)
 
 describe('Promise.try', () => {
   it('has standard isSupported, isPolyfilled, apply API', () => {
@@ -45,5 +48,42 @@ describe('Promise.try', () => {
   it('handles synchronous values', async () => {
     const result = await promiseTry(() => 'sync')
     expect(result).to.equal('sync')
+  })
+
+  it('forwards variadic arguments to the callback', async () => {
+    const result = await promiseTry((a, b) => a + b, 1, 2)
+    expect(result).to.equal(3)
+  })
+
+  it('calls the callback synchronously', () => {
+    let called = false
+    promiseTry(() => {
+      called = true
+    })
+    expect(called).to.equal(true)
+  })
+
+  it('turns a synchronous throw into a rejection', async () => {
+    const error = new Error('boom')
+    let promise
+    expect(() => {
+      promise = promiseTry(() => {
+        throw error
+      })
+    }).to.not.throw()
+    try {
+      await promise
+      expect.fail('should fail')
+    } catch (e) {
+      expect(e).to.equal(error)
+    }
+  })
+
+  it('honors the receiver constructor', async () => {
+    class Sub extends Promise {}
+    const result = unboundPromiseTry.call(Sub, () => 1)
+    // Compare a boolean: chai hangs the runner when serializing a Promise in a failure diff.
+    expect(result instanceof Sub).to.equal(true)
+    expect(await result).to.equal(1)
   })
 })

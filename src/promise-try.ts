@@ -1,6 +1,10 @@
 /*#__PURE__*/
-export function promiseTry<T>(this: PromiseConstructor, func: () => T | PromiseLike<T>): Promise<T> {
-  return new Promise(resolve => resolve(func()))
+export function promiseTry<T, A extends unknown[]>(
+  this: PromiseConstructor,
+  func: (...args: A) => T | PromiseLike<T>,
+  ...args: A
+): Promise<T> {
+  return new this(resolve => resolve(func(...args)))
 }
 
 /*#__PURE__*/
