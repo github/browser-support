@@ -2,6 +2,9 @@ import * as requestIdleCallback from './requestidlecallback.js'
 import * as commandAndCommandFor from 'invokers-polyfill/fn'
 import * as promiseTry from './promise-try.js'
 import * as iteratorHelpers from './iterator-helpers.js'
+import * as setMethods from './set-methods.js'
+import * as clipboardItem from './clipboarditem.js'
+import * as navigatorClipboard from './navigator-clipboard.js'
 
 let supportsModalPseudo = false
 try {
@@ -51,8 +54,6 @@ export const baseSupport =
   'replaceChildren' in Element.prototype &&
   'requestSubmit' in HTMLFormElement.prototype &&
   'canParse' in URL &&
-  'parse' in URL &&
-  'bytes' in Request.prototype &&
   'reportError' in globalThis &&
   // 'requestIdleCallback' in window && // Polyfilled
   true
@@ -62,6 +63,9 @@ export const polyfills = {
   commandAndCommandFor,
   promiseTry,
   iteratorHelpers,
+  setMethods,
+  clipboardItem,
+  navigatorClipboard,
 }
 
 export function isSupported() {

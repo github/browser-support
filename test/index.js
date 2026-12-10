@@ -23,8 +23,6 @@ describe('index', () => {
       ['String.prototype.isWellFormed', String.prototype, 'isWellFormed'],
       ['AbortSignal.any', AbortSignal, 'any'],
       ['URL.canParse', URL, 'canParse'],
-      ['URL.parse', URL, 'parse'],
-      ['Request.prototype.bytes', Request.prototype, 'bytes'],
       ['globalThis.reportError', globalThis, 'reportError'],
     ]
 
