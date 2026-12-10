@@ -89,7 +89,11 @@ function firstGap(compats, browser, versions) {
   for (const version of versions) {
     const added = addedAt(compats, browserId, version)
     if (added === undefined || compare(added, version) > 0) {
-      return {version, added, removed: compats.some(compat => removedBy(compat, browserId, version))}
+      return {
+        version,
+        added,
+        removed: added === undefined && compats.some(compat => removedBy(compat, browserId, version)),
+      }
     }
   }
 }
@@ -121,7 +125,7 @@ function widelyAvailableCutoff(date) {
 // web-features can lag behind browser-compat-data: a key a browser has since removed (for example moved to another
 // interface) still reads as widely available. Nothing sensible can restore it, so it warns instead of failing.
 // That includes a key present at the lowest version that a later target version removed.
-function isRemovedAtFloor(compat, targets) {
+export function isRemovedAtFloor(compat, targets) {
   return [...targets].every(([browser, versions]) => {
     const gap = firstGap([compat], browser, versions)
     return !gap || gap.removed

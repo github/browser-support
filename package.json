@@ -28,7 +28,7 @@
         "check:features": "node scripts/check-features.js",
         "sync:polyfills": "node scripts/remove-unneeded-polyfills.js",
         "lint": "eslint . --ignore-path .gitignore",
-        "pretest": "npm run lint && npm run check && npm run check:features",
+        "pretest": "npm run lint && npm run check && npm run check:features && node --test 'scripts/*.test.js'",
         "test": "wtr",
         "prepack": "npm run build",
         "postpublish": "npm publish --ignore-scripts --@github:registry='https://npm.pkg.github.com'"
