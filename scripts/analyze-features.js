@@ -12,9 +12,10 @@
 // Contract: after `apply()`, every Baseline Widely Available JavaScript and Web API feature works in every target
 // browser. `baseline` in the result enforces it: each `api.*` and `javascript.*` key that web-features reports as
 // widely available on the target date (browserslist's `on YYYY-MM-DD`, else today; 30 months after Baseline low)
-// must be supported at the floor natively or be listed in the `bcd` of a `polyfill` entry. CSS and HTML features
-// are out of scope since this library cannot polyfill them. Removed keys and keys the floor hasn't caught up with
-// (see isRemovedAtFloor and isFloorBacked) are reported without failing. Polyfills beyond that (URL.parse, bytes)
+// must be supported natively in every resolved version of every target browser (not only the lowest, the floor)
+// or be listed in the `bcd` of a `polyfill` entry. CSS and HTML features are out of scope since this library cannot
+// polyfill them. Removed keys, including ones a later target version removed, and keys the floor hasn't caught up
+// with (see isRemovedAtFloor and isFloorBacked) are reported without failing. Polyfills beyond that (URL.parse, bytes)
 // stay while developers may rely on them; sync:polyfills removes them once the floor supports them.
 import {createRequire} from 'node:module'
 import browserslist from 'browserslist'
@@ -61,31 +62,49 @@ const statements = (compat, browserId) =>
     .filter(s => isVersion(s.version_added))
 
 // A later `version_removed` doesn't matter; `true` and other non-versions count as removed.
-const presentIn = (s, floorVersion) =>
+const presentIn = (s, version) =>
   s.version_removed === undefined ||
-  (isVersion(s.version_removed) && compare(s.version_removed.replace('≤', ''), floorVersion) > 0)
+  (isVersion(s.version_removed) && compare(s.version_removed.replace('≤', ''), version) > 0)
 
-// Earliest implementation that is present in `floorVersion`; undefined when there is none.
-function addedIn(compat, browserId, floorVersion) {
+// Earliest implementation that is present in `version`; undefined when there is none.
+function addedIn(compat, browserId, version) {
   const versions = statements(compat, browserId)
-    .filter(s => presentIn(s, floorVersion))
+    .filter(s => presentIn(s, version))
     .map(s => s.version_added.replace('≤', ''))
   return versions.sort(compare)[0]
 }
 
-const removedBy = (compat, browserId, floorVersion) =>
-  statements(compat, browserId).some(s => !presentIn(s, floorVersion))
+const removedBy = (compat, browserId, version) => statements(compat, browserId).some(s => !presentIn(s, version))
 
-// Per target browser, the latest version in which every compat entry shipped (undefined when one never did).
-function floorSupport(compats, floor) {
+// The latest version in which every compat entry shipped and is still present in `version` (undefined when one
+// never did, or was removed by then).
+function addedAt(compats, browserId, version) {
+  const perKey = compats.map(compat => addedIn(compat, browserId, version))
+  return perKey.includes(undefined) ? undefined : perKey.sort(compare).at(-1)
+}
+
+// The lowest resolved version of `browser` that lacks a compat entry, or undefined when every version has them all.
+function firstGap(compats, browser, versions) {
+  const browserId = BCD_BROWSERS[browser]
+  for (const version of versions) {
+    const added = addedAt(compats, browserId, version)
+    if (added === undefined || compare(added, version) > 0) {
+      return {version, added, removed: compats.some(compat => removedBy(compat, browserId, version))}
+    }
+  }
+}
+
+// A browser is supported only when every one of its resolved target versions has every compat entry natively.
+// `added` is evaluated at the lowest version per browser, `gaps` names the lowest version that fails.
+function floorSupport(compats, targets) {
   const gaps = []
   const added = []
-  for (const [browser, version] of floor) {
-    const perKey = compats.map(compat => addedIn(compat, BCD_BROWSERS[browser], version))
-    const latest = perKey.includes(undefined) ? undefined : perKey.sort(compare).at(-1)
-    added.push([browser, latest])
-    if (latest === undefined || compare(latest, version) > 0) {
-      gaps.push(`${browser} ${version} (${latest === undefined ? 'unsupported' : `added ${latest}`})`)
+  for (const [browser, versions] of targets) {
+    added.push([browser, addedAt(compats, BCD_BROWSERS[browser], versions[0])])
+    const gap = firstGap(compats, browser, versions)
+    if (gap) {
+      const reason = gap.added ? `added ${gap.added}` : gap.removed ? 'removed' : 'unsupported'
+      gaps.push(`${browser} ${gap.version} (${reason})`)
     }
   }
   return {gaps, added}
@@ -101,10 +120,12 @@ function widelyAvailableCutoff(date) {
 
 // web-features can lag behind browser-compat-data: a key a browser has since removed (for example moved to another
 // interface) still reads as widely available. Nothing sensible can restore it, so it warns instead of failing.
-function isRemovedAtFloor(compat, floor) {
-  return floor
-    .filter(([browser, version]) => floorSupport([compat], [[browser, version]]).gaps.length)
-    .every(([browser, version]) => removedBy(compat, BCD_BROWSERS[browser], version))
+// That includes a key present at the lowest version that a later target version removed.
+function isRemovedAtFloor(compat, targets) {
+  return [...targets].every(([browser, versions]) => {
+    const gap = firstGap([compat], browser, versions)
+    return !gap || gap.removed
+  })
 }
 
 const lowDate = status => status.baseline_low_date && new Date(status.baseline_low_date.replace('≤', ''))
@@ -118,7 +139,7 @@ const isFloorBacked = (feature, keyStatus, cutoff) =>
   isWidelyAvailable(feature.status, cutoff) && lowDate(keyStatus) <= lowDate(feature.status)
 
 // Uses ISO dates throughout, so past and future `on YYYY-MM-DD` targets work, unlike web-features' `baseline: 'high'`.
-function checkBaseline(floor, polyfillKeys, errors) {
+function checkBaseline(targets, polyfillKeys, errors) {
   const queries = browserslist.loadConfig({path: process.cwd()})
   const date = String(queries).match(/\bon (\d{4}-\d{2}-\d{2})/)?.[1]
   const cutoff = widelyAvailableCutoff(date)
@@ -143,11 +164,11 @@ function checkBaseline(floor, polyfillKeys, errors) {
         continue
       }
       baseline.checked++
-      const {gaps} = floorSupport([compat], floor)
+      const {gaps} = floorSupport([compat], targets)
       if (!gaps.length) continue
       if (polyfillKeys.has(key)) {
         baseline.covered.push({feature: id, key, gaps, polyfill: polyfillKeys.get(key)})
-      } else if (isRemovedAtFloor(compat, floor)) {
+      } else if (isRemovedAtFloor(compat, targets)) {
         baseline.removed.push({feature: id, key, gaps})
       } else if (!isFloorBacked(feature, status, cutoff)) {
         baseline.lagging.push({feature: id, key, gaps})
@@ -181,8 +202,10 @@ function checkBaseline(floor, polyfillKeys, errors) {
  *   },
  *   errors: string[],
  * }}
- * `gaps` describes the target browsers lacking the feature; `added` is the latest version (per target browser)
- * in which every `bcd` key shipped, undefined when some key never did.
+ * `floor` is the lowest resolved version per target browser. `gaps` has one entry per target browser lacking the
+ * feature in some resolved version, naming the lowest such version, e.g. `chrome 125 (added 128)` or
+ * `chrome 152 (removed)`; `added` is the latest version (per target browser) in which every `bcd` key shipped,
+ * evaluated at the floor, undefined when some key never did.
  * `baseline.checked` counts the widely available API/JS keys found in browser-compat-data, `skipped` those it lacks
  * (installed data older than web-features), `gaps` the ones neither native at the floor nor polyfilled, and
  * `covered` the ones a polyfill entry provides, `removed` the ones every lacking browser shipped and later removed, `lagging` the
@@ -190,17 +213,24 @@ function checkBaseline(floor, polyfillKeys, errors) {
  */
 export function analyzeFeatures() {
   const errors = []
-  const floors = new Map()
+  const resolved = new Map()
   for (const entry of browserslist()) {
     const [browser, range] = entry.split(' ')
-    const version = range.split('-')[0]
-    if (!floors.has(browser) || compare(version, floors.get(browser)) < 0) floors.set(browser, version)
+    const versions = resolved.get(browser) ?? []
+    // A range such as ios_saf 17.5-17.6 stands for both ends
+    for (const version of range.split('-')) if (!versions.includes(version)) versions.push(version)
+    resolved.set(browser, versions)
   }
-  const floor = [...floors].filter(([browser]) => {
-    if (BCD_BROWSERS[browser]) return true
-    errors.push(`target browser "${browser}" has no mapping to a browser-compat-data id`)
-    return false
-  })
+  const targets = new Map(
+    [...resolved]
+      .filter(([browser]) => {
+        if (BCD_BROWSERS[browser]) return true
+        errors.push(`target browser "${browser}" has no mapping to a browser-compat-data id`)
+        return false
+      })
+      .map(([browser, versions]) => [browser, versions.sort(compare)]),
+  )
+  const floor = [...targets].map(([browser, versions]) => [browser, versions[0]])
 
   const result = {floor, polyfills: [], native: [], baseline: undefined, errors}
   for (const feature of features) {
@@ -211,7 +241,7 @@ export function analyzeFeatures() {
       continue
     }
 
-    const {gaps, added} = floorSupport(compats, floor)
+    const {gaps, added} = floorSupport(compats, targets)
 
     if (feature.kind === 'native' && gaps.length) {
       errors.push(
@@ -226,6 +256,6 @@ export function analyzeFeatures() {
   const polyfillKeys = new Map(
     features.filter(f => f.kind === 'polyfill').flatMap(f => f.bcd.map(key => [key, f.polyfill])),
   )
-  result.baseline = checkBaseline(floor, polyfillKeys, errors)
+  result.baseline = checkBaseline(targets, polyfillKeys, errors)
   return result
 }
