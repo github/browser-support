@@ -84,6 +84,16 @@
     ]
   },
   {
+    "kind": "polyfill",
+    "name": "bytes() on Request, Response and Blob",
+    "polyfill": "bytes",
+    "bcd": [
+      "api.Request.bytes",
+      "api.Response.bytes",
+      "api.Blob.bytes"
+    ]
+  },
+  {
     "kind": "native",
     "name": "globalThis",
     "bcd": [
