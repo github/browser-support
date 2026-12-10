@@ -12,7 +12,13 @@ import {analyzeFeatures} from './analyze-features.js'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const path = relative => root + relative
 
-const {floor, polyfills} = analyzeFeatures()
+const {floor, polyfills, errors} = analyzeFeatures()
+if (errors.length || !floor.length) {
+  console.error('Cannot decide which polyfills are removable; aborting without changes.')
+  if (!floor.length) console.error('- The browserslist target resolved to an empty browser floor.')
+  for (const error of errors) console.error(`- ${error}`)
+  process.exit(1)
+}
 const removable = polyfills.filter(({gaps}) => !gaps.length)
 if (!removable.length) {
   console.error('No polyfills are removable for the current browser floor.')
@@ -51,10 +57,21 @@ const manifest = JSON.parse(readFileSync(path('scripts/features.json'), 'utf8'))
   feature => !(feature.kind === 'polyfill' && removedKeys.has(feature.polyfill)),
 )
 
+const pkg = JSON.parse(readFileSync(path('package.json'), 'utf8'))
+const declared = new Set([...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.devDependencies ?? {})])
+const missing = [
+  ...files.filter(file => !existsSync(path(file))),
+  ...packages.filter(name => !declared.has(name)).map(name => `package ${name} (not in package.json)`),
+]
+if (missing.length) {
+  console.error(`Cannot remove polyfills; aborting without changes. Missing:\n${missing.map(m => `- ${m}`).join('\n')}`)
+  process.exit(1)
+}
+
 writeFileSync(path('src/index.ts'), index)
 writeFileSync(path('docs/index.html'), docs)
 writeFileSync(path('scripts/features.json'), `${JSON.stringify(manifest, null, 2)}\n`)
-for (const file of files) if (existsSync(path(file))) rmSync(path(file))
+for (const file of files) rmSync(path(file))
 for (const name of packages) execFileSync('npm', ['uninstall', name], {cwd: root, stdio: 'inherit'})
 
 const list = pairs => pairs.map(([browser, version]) => `${browser} ${version}`).join(', ')

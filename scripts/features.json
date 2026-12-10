@@ -62,7 +62,8 @@
     "name": "ClipboardItem",
     "polyfill": "clipboardItem",
     "bcd": [
-      "api.ClipboardItem"
+      "api.ClipboardItem",
+      "api.ClipboardItem.ClipboardItem"
     ]
   },
   {

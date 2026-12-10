@@ -48,7 +48,7 @@ jobs:
             cat "$RUNNER_TEMP/check.txt"
             echo '```'
           } > "$RUNNER_TEMP/issue-body.md"
-          number=$(gh issue list --state open --limit 100 --json number,title --jq '.[] | select(.title == env.TITLE) | .number' | head -n 1)
+          number=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title --jq '.[] | select(.title == env.TITLE) | .number' | head -n 1)
           if [ -n "$number" ]; then
             gh issue comment "$number" --body-file "$RUNNER_TEMP/issue-body.md"
           else
