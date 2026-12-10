@@ -63,11 +63,15 @@ During upgrades, it is crucial to ensure that browser error reporting to Sentry 
 
 The support target is the `browserslist` field in `package.json` (`baseline widely available`). It moves with the calendar, so the floor rises over time even with a fixed lockfile.
 
-`npm run check:features` (runs in `pretest`) compares that target with MDN browser-compat-data and fails when a target browser lacks a feature that `baseSupport` requires. It warns, without failing, when a polyfill is no longer needed by any target. The browser tests fail when the polyfills listed in `scripts/features.json` differ from the ones registered in `polyfills`.
+After `apply()`, every [Baseline Widely Available](https://web-platform-dx.github.io/web-features/) JavaScript and Web API feature works in every target browser, either natively or through a polyfill. `npm run check:features` (runs in `pretest`) enforces this by comparing the target with [web-features](https://github.com/web-platform-dx/web-features) and MDN browser-compat-data, and fails when a target browser lacks such a feature and no polyfill in `scripts/features.json` provides it. CSS and HTML features are out of scope since they can't be polyfilled here. Two cases only warn: a feature a browser has since removed, and a key that is widely available on its own while the browserslist floor, which follows feature-level dates, has not caught up.
+
+The same command fails when a target browser lacks a feature that `baseSupport` requires. It warns, without failing, when a polyfill is no longer needed by any target. The browser tests fail when the polyfills listed in `scripts/features.json` differ from the ones registered in `polyfills`.
+
+Polyfills beyond that contract (`URL.parse()`, `bytes()`) are kept because developers may call them before every target browser ships them. The daily sync removes them once the floor supports them.
 
 Keeping the target current is automated:
 
-- Dependabot bumps `@mdn/browser-compat-data`, `browserslist` and `baseline-browser-mapping` daily in a single PR. If the new data reveals a gap, `npm test` fails on that PR.
+- Dependabot bumps `@mdn/browser-compat-data`, `browserslist`, `baseline-browser-mapping` and `web-features` daily in a single PR. If the new data reveals a gap, `npm test` fails on that PR.
 - The daily `sync-polyfills` workflow runs `npm run sync:polyfills`, which removes every polyfill no target needs (code, tests, dependency, manifest entry and docs row) and opens or updates a PR. If `main` has a gap, it opens or comments on an issue instead, since a bot can't write a missing polyfill.
 
 PRs opened with `GITHUB_TOKEN` don't trigger other workflows, so `sync-polyfills` runs `npm test` before pushing. The repository (or organization) setting "Allow GitHub Actions to create and approve pull requests" must be enabled for it to open PRs.

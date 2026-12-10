@@ -8,9 +8,11 @@ updates:
       - dependency-name: '@mdn/browser-compat-data'
       - dependency-name: browserslist
       - dependency-name: baseline-browser-mapping
+      - dependency-name: web-features
     groups:
       browser-data:
         patterns:
           - '@mdn/browser-compat-data'
           - browserslist
           - baseline-browser-mapping
+          - web-features
