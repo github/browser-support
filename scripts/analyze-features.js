@@ -2,8 +2,10 @@
 // Pure: returns data, never prints or exits. See check-features.js and remove-unneeded-polyfills.js.
 //
 // features.json is an array of entries (JSON can't hold comments, so the shape lives here):
-//   {kind: 'polyfill', name, polyfill, bcd}
-//     `polyfill` is the key of the polyfill in `polyfills` in src/index.ts.
+//   {kind: 'polyfill', name, polyfill, bcd, global}
+//     `polyfill` is the key of the polyfill in `polyfills` in src/index.ts. `global` is required: sync:polyfills
+//     turns it into the `baseSupport` check and the `native` entry when it removes the polyfill. It must not throw
+//     where the feature is missing, so use "globalThis" as the path for a global that may not exist.
 //   {kind: 'native', name, bcd, global?}
 //     One per check in `baseSupport` in src/index.ts. `global` is [path from globalThis to the owner object, property],
 //     used by tests to delete the feature at runtime; omit it when the check can't be removed at runtime.

@@ -5,6 +5,10 @@
     "polyfill": "requestIdleCallback",
     "bcd": [
       "api.Window.requestIdleCallback"
+    ],
+    "global": [
+      "globalThis",
+      "requestIdleCallback"
     ]
   },
   {
@@ -14,6 +18,10 @@
     "bcd": [
       "api.HTMLButtonElement.command",
       "api.HTMLButtonElement.commandForElement"
+    ],
+    "global": [
+      "HTMLButtonElement.prototype",
+      "command"
     ]
   },
   {
@@ -22,6 +30,10 @@
     "polyfill": "promiseTry",
     "bcd": [
       "javascript.builtins.Promise.try"
+    ],
+    "global": [
+      "Promise",
+      "try"
     ]
   },
   {
@@ -41,6 +53,10 @@
       "javascript.builtins.Iterator.some",
       "javascript.builtins.Iterator.every",
       "javascript.builtins.Iterator.find"
+    ],
+    "global": [
+      "globalThis",
+      "Iterator"
     ]
   },
   {
@@ -49,6 +65,10 @@
     "polyfill": "urlParse",
     "bcd": [
       "api.URL.parse_static"
+    ],
+    "global": [
+      "URL",
+      "parse"
     ]
   },
   {
@@ -59,6 +79,10 @@
       "api.Request.bytes",
       "api.Response.bytes",
       "api.Blob.bytes"
+    ],
+    "global": [
+      "Request.prototype",
+      "bytes"
     ]
   },
   {

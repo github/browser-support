@@ -72,7 +72,7 @@ Polyfills beyond that contract (`URL.parse()`, `bytes()`) are kept because devel
 Keeping the target current is automated:
 
 - Dependabot bumps `@mdn/browser-compat-data`, `browserslist`, `baseline-browser-mapping` and `web-features` daily in a single PR. If the new data reveals a gap, `npm test` fails on that PR.
-- The daily `sync-polyfills` workflow opens a "Polyfills can be removed" issue when some polyfill is no longer needed by any target, listing them with the result of `npm test` after removal. A maintainer runs `npm run sync:polyfills` (which removes every such polyfill: code, tests, dependency, manifest entry and docs row), then `npm test`, and opens a PR. If `main` has a gap, the workflow opens a "Browser support target is missing features" issue instead, since a bot can't write a missing polyfill. It updates an open issue when its content changes and closes it once resolved.
+- The daily `sync-polyfills` workflow opens a "Polyfills can be removed" issue when some polyfill is no longer needed by any target, listing them with the result of `npm test` after removal. A maintainer runs `npm run sync:polyfills` (which removes every such polyfill: code, tests, dependency and docs row, and moves its check into `baseSupport`), then `npm test`, and opens a PR. If `main` has a gap, the workflow opens a "Browser support target is missing features" issue instead, since a bot can't write a missing polyfill. It updates an open issue when its content changes and closes it once resolved.
 
 ## Contributing
 
@@ -86,7 +86,7 @@ Every polyfill needs a `polyfill` entry in `scripts/features.json` listing the b
 
 Polyfills should only be removed after consulting with the `@github/web-systems` who will determine if a polyfill can be removed. This code is designed to be kept lightweight, we do not want to ship dozens of kb of polyfills. `npm run check:features` warns when no target needs a polyfill any more.
 
-As a polyfill is removed, it may be worth adding feature detection to the `baseSupport` const, to ensure that our baseline moves with our browser support matrix. Every `baseSupport` check needs a `native` entry in `scripts/features.json`; update that file whenever a polyfill or check is added or removed.
+`npm run sync:polyfills` moves each removed polyfill's `global` check into the `baseSupport` const and turns its manifest entry into a `native` one. So `baseSupport` rises with the browser floor. Every polyfill entry in `scripts/features.json` needs a `global`. Every `baseSupport` check needs a `native` entry in that file; update it whenever a check is added or removed by hand.
 
 ## License
 

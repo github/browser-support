@@ -26,6 +26,12 @@ describe('index', () => {
         expect(polyfill.isSupported).to.be.a('function')
         expect(polyfill.isPolyfilled).to.be.a('function')
         expect(polyfill.apply).to.be.a('function')
+        expect(
+          Array.isArray(feature.global) &&
+            feature.global.length === 2 &&
+            feature.global.every(part => typeof part === 'string'),
+          `${feature.name} needs global: [path, property]`,
+        ).to.equal(true)
       })
     }
   })
