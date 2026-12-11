@@ -25,25 +25,34 @@
     "scripts": {
         "build": "tsc --build",
         "check": "tsc --noEmit",
+        "check:features": "node scripts/check-features.js",
+        "sync:polyfills": "node scripts/remove-unneeded-polyfills.js",
         "lint": "eslint . --ignore-path .gitignore",
-        "pretest": "npm run lint && npm run check",
+        "pretest": "npm run lint && npm run check && npm run check:features && node --test \"scripts/*.test.js\"",
         "test": "wtr",
         "prepack": "npm run build",
         "postpublish": "npm publish --ignore-scripts --@github:registry='https://npm.pkg.github.com'"
     },
     "prettier": "@github/prettier-config",
+    "browserslist": [
+        "baseline widely available"
+    ],
     "devDependencies": {
         "@github/prettier-config": "^0.0.6",
+        "@mdn/browser-compat-data": "^8.1.12",
         "@types/node": "^20.5.7",
         "@typescript-eslint/eslint-plugin": "^6.5.0",
         "@typescript-eslint/parser": "^6.5.0",
         "@web/dev-server-esbuild": "^1.0.4",
         "@web/test-runner": "^1.0.0",
+        "baseline-browser-mapping": "^2.11.41",
+        "browserslist": "^4.29.6",
         "chai": "^5.2.0",
         "eslint": "^8.48.0",
         "eslint-plugin-github": "^4.10.0",
         "tslib": "^2.6.2",
-        "typescript": "^5.2.2"
+        "typescript": "^5.2.2",
+        "web-features": "^3.48.0"
     },
     "dependencies": {
         "invokers-polyfill": "^0.5.2"

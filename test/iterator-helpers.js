@@ -45,6 +45,25 @@ describe('Iterator helpers', () => {
     }
   })
 
+  it('installs an Iterator with a prototype when there is no global Iterator', () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'Iterator')
+    try {
+      delete globalThis.Iterator
+      apply()
+      const proto = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()))
+      expect(globalThis.Iterator.prototype === proto).to.equal(true)
+      expect('map' in globalThis.Iterator.prototype).to.equal(true)
+      const result = globalThis.Iterator.prototype.map.call([1, 2][Symbol.iterator](), x => x * 2).toArray()
+      expect(JSON.stringify(result) === '[2,4]').to.equal(true)
+    } finally {
+      if (original) {
+        Object.defineProperty(globalThis, 'Iterator', original)
+      } else {
+        delete globalThis.Iterator
+      }
+    }
+  })
+
   // Helper to create an iterator from an array
   function* arrayIterator(arr) {
     for (const item of arr) {
@@ -284,6 +303,155 @@ describe('Iterator helpers', () => {
       }
       const iter = IteratorConstructor.from('abc')
       expect([...iter]).to.eql(['a', 'b', 'c'])
+    })
+  })
+
+  describe('Iterator.from (polyfill implementation)', () => {
+    // Native Iterator.from is removed so apply() installs the polyfilled one.
+    let nativeFrom
+    let from
+    before(() => {
+      nativeFrom = Object.getOwnPropertyDescriptor(globalThis.Iterator, 'from')
+      delete globalThis.Iterator.from
+      apply()
+      from = globalThis.Iterator.from
+      expect(from).to.be.a('function')
+    })
+    after(() => {
+      if (nativeFrom) {
+        Object.defineProperty(globalThis.Iterator, 'from', nativeFrom)
+      } else {
+        delete globalThis.Iterator.from
+      }
+    })
+
+    it('wraps a bare {next} object and calls next with the original receiver', () => {
+      const thisValues = []
+      let i = 0
+      const bare = {
+        next() {
+          thisValues.push(this)
+          return i < 3 ? {done: false, value: i++} : {done: true, value: undefined}
+        },
+      }
+      const wrapped = from(bare)
+      expect(wrapped).to.not.equal(bare)
+      const iteratorPrototype = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()))
+      expect(iteratorPrototype.isPrototypeOf(wrapped)).to.equal(true)
+      expect(wrapped.map(x => x * 2).toArray()).to.eql([0, 2, 4])
+      expect(thisValues.length).to.be.greaterThan(0)
+      for (const t of thisValues) expect(t).to.equal(bare)
+    })
+
+    it('does not throw for a bare {next} object that is immediately done', () => {
+      expect(from({next: () => ({done: true})}).toArray()).to.eql([])
+    })
+
+    it('wraps a bare iterator returned from Symbol.iterator', () => {
+      const bare = {
+        next() {
+          return {done: true, value: undefined}
+        },
+      }
+      const wrapped = from({[Symbol.iterator]: () => bare})
+      expect(wrapped).to.not.equal(bare)
+      expect(wrapped.toArray()).to.eql([])
+    })
+
+    it('returns iterators inheriting from Iterator.prototype with the same identity', () => {
+      const arrayIter = [1, 2][Symbol.iterator]()
+      expect(from(arrayIter)).to.equal(arrayIter)
+      const gen = arrayIterator([1])
+      expect(from(gen)).to.equal(gen)
+    })
+
+    it('forwards return() to the underlying return when present', () => {
+      const bare = {
+        calls: 0,
+        next: () => ({done: false, value: 1}),
+        return() {
+          this.calls++
+          return {done: true, value: 'underlying'}
+        },
+      }
+      const wrapped = from(bare)
+      expect(wrapped.return()).to.eql({done: true, value: 'underlying'})
+      expect(bare.calls).to.equal(1)
+    })
+
+    it('returns {value: undefined, done: true} from return() when the underlying has none', () => {
+      const wrapped = from({next: () => ({done: false, value: 1})})
+      expect(wrapped.return()).to.eql({value: undefined, done: true})
+    })
+
+    it('iterates strings', () => {
+      expect(from('ab').toArray()).to.eql(['a', 'b'])
+    })
+
+    it('next uses its receiver rather than the wrapper it was read from', () => {
+      const counter = () => {
+        const source = {
+          calls: 0,
+          next() {
+            this.calls++
+            return {done: false, value: this.calls}
+          },
+        }
+        return source
+      }
+      const sourceA = counter()
+      const sourceB = counter()
+      const a = from(sourceA)
+      const b = from(sourceB)
+      expect(a.next.call(b)).to.eql({done: false, value: 1})
+      expect(sourceA.calls).to.equal(0)
+      expect(sourceB.calls).to.equal(1)
+    })
+
+    it('next throws TypeError when the receiver is not a wrapper', () => {
+      const wrapped = from({next: () => ({done: false, value: 1})})
+      expect(() => wrapped.next.call({})).to.throw(TypeError)
+      const {next} = wrapped
+      expect(() => next()).to.throw(TypeError)
+    })
+
+    it('return uses its receiver rather than the wrapper it was read from', () => {
+      const makeSource = () => ({
+        calls: 0,
+        next: () => ({done: false, value: 1}),
+        return() {
+          this.calls++
+          return {done: true, value: undefined}
+        },
+      })
+      const sourceA = makeSource()
+      const sourceB = makeSource()
+      const a = from(sourceA)
+      const b = from(sourceB)
+      a.return.call(b)
+      expect(sourceA.calls).to.equal(0)
+      expect(sourceB.calls).to.equal(1)
+    })
+
+    it('return throws TypeError when the receiver is not a wrapper', () => {
+      const wrapped = from({next: () => ({done: false, value: 1})})
+      expect(() => wrapped.return.call({})).to.throw(TypeError)
+      const {return: ret} = wrapped
+      expect(() => ret()).to.throw(TypeError)
+    })
+
+    it('shares next and return across wrappers via the prototype', () => {
+      const a = from({next: () => ({done: true})})
+      const b = from({next: () => ({done: true})})
+      expect(a.next).to.equal(b.next)
+      expect(a.return).to.equal(b.return)
+      expect(Object.prototype.hasOwnProperty.call(a, 'next')).to.equal(false)
+    })
+
+    it('throws TypeError for non-object, non-string values', () => {
+      expect(() => from(5)).to.throw(TypeError)
+      expect(() => from(null)).to.throw(TypeError)
+      expect(() => from(undefined)).to.throw(TypeError)
     })
   })
 

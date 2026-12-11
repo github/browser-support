@@ -8,21 +8,15 @@ const maxDeadline = 50
 export function requestIdleCallback(callback: IdleRequestCallback, options: IdleRequestOptions = {}): number {
   const start = Date.now()
   const timeout = options.timeout || 0
-  const deadline: IdleDeadline = Object.defineProperty(
-    {
-      didTimeout: false,
-      timeRemaining() {
-        return Math.max(0, maxDeadline - (Date.now() - start))
-      },
-    },
-    'didTimeout',
-    {
-      get() {
-        return Date.now() - start > timeout
-      },
-    },
-  )
   return window.setTimeout(() => {
+    const dispatched = Date.now()
+    const didTimeout = timeout > 0 && dispatched - start > timeout
+    const deadline: IdleDeadline = {
+      didTimeout,
+      timeRemaining() {
+        return didTimeout ? 0 : Math.max(0, maxDeadline - (Date.now() - dispatched))
+      },
+    }
     callback(deadline)
   })
 }

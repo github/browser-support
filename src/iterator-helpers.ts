@@ -282,20 +282,73 @@ function find<T>(this: Iterator<T>, predicate: (value: T, index: number) => bool
   }
 }
 
+// Stands in for the [[Iterated]] internal slot of %WrapForValidIteratorPrototype% instances.
+const iterated = /*#__PURE__*/ new WeakMap<object, {iterator: Iterator<unknown>; next: unknown}>()
+
+// Created on first use so that merely importing this module does no work.
+let wrapPrototype: object | undefined
+
+/*#__PURE__*/
+function getIterated(wrapper: unknown): {iterator: Iterator<unknown>; next: unknown} {
+  const record =
+    (typeof wrapper === 'object' || typeof wrapper === 'function') && wrapper !== null
+      ? iterated.get(wrapper)
+      : undefined
+  if (!record) {
+    throw new TypeError('Receiver is not an iterator wrapper created by Iterator.from')
+  }
+  return record
+}
+
 /*#__PURE__*/
 function iteratorFrom<T>(obj: Iterator<T> | Iterable<T>): Iterator<T> {
-  if (obj != null) {
-    // Check for iterator (an object with a .next method)
-    if (typeof obj === 'object' && 'next' in obj && typeof (obj as Iterator<T>).next === 'function') {
-      return obj as Iterator<T>
-    }
-    // Box primitives (e.g. strings) so we can check Symbol.iterator on them
-    const iterable = Object(obj) as {[Symbol.iterator]?: () => Iterator<T>}
-    if (Symbol.iterator in iterable && typeof iterable[Symbol.iterator] === 'function') {
-      return iterable[Symbol.iterator]!()
-    }
+  if ((typeof obj !== 'object' && typeof obj !== 'function' && typeof obj !== 'string') || obj === null) {
+    throw new TypeError('Object is not an iterator or iterable')
   }
-  throw new TypeError('Object is not an iterator or iterable')
+  const method = (obj as {[Symbol.iterator]?: unknown})[Symbol.iterator]
+  let iterator: Iterator<T>
+  if (method == null) {
+    iterator = obj as Iterator<T>
+  } else if (typeof method === 'function') {
+    iterator = method.call(obj) as Iterator<T>
+  } else {
+    throw new TypeError('Symbol.iterator is not a function')
+  }
+  if ((typeof iterator !== 'object' && typeof iterator !== 'function') || iterator === null) {
+    throw new TypeError('Iterator is not an object')
+  }
+  const nextMethod = iterator.next
+  const proto = (getIteratorPrototype() || helperPrototype) as object
+  if (proto.isPrototypeOf(iterator)) {
+    return iterator
+  }
+  if (!wrapPrototype) {
+    wrapPrototype = Object.create(proto, {
+      next: {
+        value: function next(this: unknown) {
+          const record = getIterated(this)
+          return (record.next as (this: Iterator<unknown>) => IteratorResult<unknown>).call(record.iterator)
+        },
+        writable: true,
+        configurable: true,
+      },
+      return: {
+        value: function iteratorReturn(this: unknown) {
+          const record = getIterated(this)
+          const ret = record.iterator.return
+          if (ret == null) {
+            return {value: undefined, done: true}
+          }
+          return ret.call(record.iterator)
+        },
+        writable: true,
+        configurable: true,
+      },
+    }) as object
+  }
+  const result = Object.create(wrapPrototype) as Iterator<T>
+  iterated.set(result, {iterator, next: nextMethod})
+  return result
 }
 
 /*#__PURE__*/
@@ -401,7 +454,7 @@ export function apply(): void {
 
   let IteratorConstructor = (globalThis as typeof globalThis & {Iterator?: {from?: unknown}}).Iterator
   if (!IteratorConstructor) {
-    ;(globalThis as typeof globalThis & {Iterator?: unknown}).Iterator = {}
+    ;(globalThis as typeof globalThis & {Iterator?: unknown}).Iterator = {prototype: targetPrototype}
     IteratorConstructor = (globalThis as typeof globalThis & {Iterator?: {from?: unknown}}).Iterator
   }
   if (IteratorConstructor && !('from' in IteratorConstructor)) {
