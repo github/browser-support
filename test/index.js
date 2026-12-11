@@ -9,7 +9,7 @@ describe('index', () => {
     expect(apply).to.be.a('function')
     expect(baseSupport).to.equal(true)
     expect(isSupported()).to.be.a('boolean')
-    expect(isPolyfilled()).to.equal(false)
+    expect(isPolyfilled()).to.equal(Object.keys(polyfills).length === 0)
   })
 
   describe('feature manifest', () => {

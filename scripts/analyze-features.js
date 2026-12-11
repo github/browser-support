@@ -234,6 +234,7 @@ export function analyzeFeatures() {
       })
       .map(([browser, versions]) => [browser, versions.sort(compare)]),
   )
+  if (!targets.size) errors.push('browserslist resolved to no targets; nothing can be checked')
   const floor = [...targets].map(([browser, versions]) => [browser, versions[0]])
 
   const result = {floor, polyfills: [], native: [], baseline: undefined, errors}

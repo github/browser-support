@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {isRemovedAtFloor} from './analyze-features.js'
+import {analyzeFeatures, isRemovedAtFloor} from './analyze-features.js'
 
 const targets = new Map([['firefox', ['126']]])
 const compat = firefox => ({support: {firefox}})
@@ -20,4 +20,19 @@ test('a removed old implementation with a newer one at the target has no gap', (
 
 test('an implementation added above the target is not removed', () => {
   assert.equal(isRemovedAtFloor(compat({version_added: '130'}), targets), false)
+})
+
+test('a browserslist query that resolves to no targets is an error', () => {
+  const previous = process.env.BROWSERSLIST
+  process.env.BROWSERSLIST = '> 100%'
+  try {
+    const {errors} = analyzeFeatures()
+    assert.equal(
+      errors.some(error => error.includes('no targets')),
+      true,
+    )
+  } finally {
+    if (previous === undefined) delete process.env.BROWSERSLIST
+    else process.env.BROWSERSLIST = previous
+  }
 })

@@ -18,7 +18,7 @@ export function requestIdleCallback(callback: IdleRequestCallback, options: Idle
     'didTimeout',
     {
       get() {
-        return Date.now() - start > timeout
+        return timeout > 0 && Date.now() - start > timeout
       },
     },
   )

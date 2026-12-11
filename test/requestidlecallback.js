@@ -17,4 +17,25 @@ describe('requestIdleCallback', () => {
     expect(arg).to.have.property('timeRemaining').to.be.a('function')
     expect(arg.timeRemaining()).to.be.a('number').lessThanOrEqual(50).greaterThanOrEqual(0)
   })
+
+  it('does not time out when no timeout was requested', async () => {
+    const didTimeout = await new Promise(resolve => {
+      requestIdleCallback(deadline => {
+        setTimeout(() => resolve(deadline.didTimeout), 5)
+      })
+    })
+    expect(didTimeout === false).to.equal(true)
+  })
+
+  it('times out once a positive timeout has elapsed', async () => {
+    const didTimeout = await new Promise(resolve => {
+      requestIdleCallback(
+        deadline => {
+          setTimeout(() => resolve(deadline.didTimeout), 10)
+        },
+        {timeout: 2},
+      )
+    })
+    expect(didTimeout === true).to.equal(true)
+  })
 })
