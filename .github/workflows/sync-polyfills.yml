@@ -5,9 +5,12 @@ on:
     - cron: '17 6 * * *'
   workflow_dispatch:
 
+# contents and pull-requests push the removal branch and open its PR, issues files gap issues, actions starts Node CI on the branch.
 permissions:
-  contents: read
+  contents: write
+  pull-requests: write
   issues: write
+  actions: write
 
 jobs:
   sync:
@@ -48,8 +51,8 @@ jobs:
             fi
           fi
 
-      # Bodies hold nothing that changes between runs, so an unchanged state leaves the issue alone.
-      - name: Update issues
+      # Bodies hold nothing that changes between runs, so an unchanged state leaves the issue and the pull request alone.
+      - name: Report to GitHub
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -58,7 +61,13 @@ jobs:
           TESTS: ${{ steps.sync.outputs.tests }}
           GAP_TITLE: Browser support target is missing features
           REMOVE_TITLE: Polyfills can be removed
+          SYNC_BRANCH: sync-polyfills
         run: |
+          # same BODY_FILE CURRENT: whether the current body matches the file, ignoring trailing whitespace.
+          same() {
+            [ "$(sed 's/[[:space:]]*$//' "$1")" = "$(printf '%s\n' "$2" | sed 's/[[:space:]]*$//')" ]
+          }
+
           # upsert TITLE [BODY_FILE]: create or update the open issue when BODY_FILE is given, else close it as resolved.
           upsert() {
             local number
@@ -71,20 +80,18 @@ jobs:
               # A bare assignment keeps bash -e's exit check, which a substitution inside [ ] would lose.
               local current
               current=$(gh issue view "$number" --json body --jq .body)
-              if [ "$(sed 's/[[:space:]]*$//' "$2")" != "$(printf '%s\n' "$current" | sed 's/[[:space:]]*$//')" ]; then
-                gh issue edit "$number" --body-file "$2"
-              fi
+              same "$2" "$current" || gh issue edit "$number" --body-file "$2"
             fi
           }
 
           if [ "$CHECK_OK" = false ]; then
-            # A bot can't write a missing polyfill, so report the gap. Leave the removal issue alone: the codemod didn't run.
+            # A missing polyfill needs writing, so report the gap for Copilot or a maintainer. Leave the removal PR alone: the codemod didn't run.
             # Only the error lines go in: the rest of the output carries the date, so it would edit the issue daily.
             # The "error baseline widely available (cutoff DATE)" summary line is dated too, and each gap has its own
             # error line. A crash prints no error lines, so fall back to the full output.
             grep '^error ' "$RUNNER_TEMP/check.txt" | grep -v '^error baseline widely available (cutoff ' > "$RUNNER_TEMP/gaps.txt" || cp "$RUNNER_TEMP/check.txt" "$RUNNER_TEMP/gaps.txt"
             {
-              echo "A bot can't write a missing polyfill. \`npm run check:features\` fails on the default branch:"
+              echo "\`npm run check:features\` fails on the default branch. Assign this issue to Copilot to draft the missing polyfill, or write it by hand:"
               echo
               echo '```'
               cat "$RUNNER_TEMP/gaps.txt"
@@ -95,19 +102,42 @@ jobs:
           fi
 
           upsert "$GAP_TITLE"
-          if [ "$CHANGED" = true ]; then
-            {
-              cat "$RUNNER_TEMP/summary.md"
-              echo
-              echo "\`npm test\` after removal: $TESTS"
-              echo
-              echo '```'
-              git diff --stat
-              echo '```'
-              echo
-              echo 'To apply it, run `npm run sync:polyfills`, then `npm test`, and open a pull request.'
-            } > "$RUNNER_TEMP/removable.md"
-            upsert "$REMOVE_TITLE" "$RUNNER_TEMP/removable.md"
+          # Removal used to be an issue. Close any left over.
+          upsert "$REMOVE_TITLE"
+          pr=$(gh pr list --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // empty')
+
+          if [ "$CHANGED" != true ]; then
+            [ -z "$pr" ] || gh pr close "$pr" --delete-branch --comment 'Resolved: the daily Sync polyfills workflow no longer finds removable polyfills.'
+            exit 0
+          fi
+
+          gh auth setup-git
+          subject=$(sed -n '1s/^#* *//p' "$RUNNER_TEMP/summary.md")
+          git switch -c "$SYNC_BRANCH"
+          git add -A
+          git -c 'user.name=github-actions[bot]' -c 'user.email=41898299+github-actions[bot]@users.noreply.github.com' \
+            commit --message "${subject:-Remove polyfills no longer needed by the browser support target}"
+
+          # The workflow owns this branch and regenerates it from the default branch every run, so a force push is expected.
+          pushed=false
+          if ! { git fetch origin "+refs/heads/$SYNC_BRANCH:refs/remotes/origin/$SYNC_BRANCH" && git diff --quiet "origin/$SYNC_BRANCH" HEAD; }; then
+            git push --force origin "HEAD:refs/heads/$SYNC_BRANCH"
+            pushed=true
+          fi
+
+          {
+            cat "$RUNNER_TEMP/summary.md"
+            echo
+            echo "\`npm test\` after removal: $TESTS"
+          } > "$RUNNER_TEMP/removable.md"
+          if [ -z "$pr" ]; then
+            gh pr create --head "$SYNC_BRANCH" --title "$REMOVE_TITLE" --body-file "$RUNNER_TEMP/removable.md"
           else
-            upsert "$REMOVE_TITLE"
+            current=$(gh pr view "$pr" --json body --jq .body)
+            same "$RUNNER_TEMP/removable.md" "$current" || gh pr edit "$pr" --body-file "$RUNNER_TEMP/removable.md"
+          fi
+
+          # Pull requests and pushes made with GITHUB_TOKEN don't trigger workflows, but workflow_dispatch does.
+          if [ "$pushed" = true ]; then
+            gh workflow run nodejs.yml --ref "$SYNC_BRANCH"
           fi
