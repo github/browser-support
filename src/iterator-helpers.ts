@@ -282,6 +282,24 @@ function find<T>(this: Iterator<T>, predicate: (value: T, index: number) => bool
   }
 }
 
+// Stands in for the [[Iterated]] internal slot of %WrapForValidIteratorPrototype% instances.
+const iterated = /*#__PURE__*/ new WeakMap<object, {iterator: Iterator<unknown>; next: unknown}>()
+
+// Created on first use so that merely importing this module does no work.
+let wrapPrototype: object | undefined
+
+/*#__PURE__*/
+function getIterated(wrapper: unknown): {iterator: Iterator<unknown>; next: unknown} {
+  const record =
+    (typeof wrapper === 'object' || typeof wrapper === 'function') && wrapper !== null
+      ? iterated.get(wrapper)
+      : undefined
+  if (!record) {
+    throw new TypeError('Receiver is not an iterator wrapper created by Iterator.from')
+  }
+  return record
+}
+
 /*#__PURE__*/
 function iteratorFrom<T>(obj: Iterator<T> | Iterable<T>): Iterator<T> {
   if ((typeof obj !== 'object' && typeof obj !== 'function' && typeof obj !== 'string') || obj === null) {
@@ -299,22 +317,37 @@ function iteratorFrom<T>(obj: Iterator<T> | Iterable<T>): Iterator<T> {
   if ((typeof iterator !== 'object' && typeof iterator !== 'function') || iterator === null) {
     throw new TypeError('Iterator is not an object')
   }
-  const next = iterator.next
+  const nextMethod = iterator.next
   const proto = (getIteratorPrototype() || helperPrototype) as object
   if (proto.isPrototypeOf(iterator)) {
     return iterator
   }
-  const result = Object.create(proto) as Iterator<T>
-  result.next = function () {
-    return next.call(iterator)
+  if (!wrapPrototype) {
+    wrapPrototype = Object.create(proto, {
+      next: {
+        value: function next(this: unknown) {
+          const record = getIterated(this)
+          return (record.next as (this: Iterator<unknown>) => IteratorResult<unknown>).call(record.iterator)
+        },
+        writable: true,
+        configurable: true,
+      },
+      return: {
+        value: function iteratorReturn(this: unknown) {
+          const record = getIterated(this)
+          const ret = record.iterator.return
+          if (ret == null) {
+            return {value: undefined, done: true}
+          }
+          return ret.call(record.iterator)
+        },
+        writable: true,
+        configurable: true,
+      },
+    }) as object
   }
-  result.return = function () {
-    const ret = iterator.return
-    if (ret == null) {
-      return {value: undefined, done: true} as IteratorReturnResult<undefined>
-    }
-    return ret.call(iterator) as IteratorResult<T>
-  }
+  const result = Object.create(wrapPrototype) as Iterator<T>
+  iterated.set(result, {iterator, next: nextMethod})
   return result
 }
 

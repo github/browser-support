@@ -296,10 +296,14 @@ describe('Iterator helpers', () => {
       delete globalThis.Iterator.from
       apply()
       from = globalThis.Iterator.from
-      expect(from).to.not.equal(nativeFrom.value)
+      expect(from).to.be.a('function')
     })
     after(() => {
-      Object.defineProperty(globalThis.Iterator, 'from', nativeFrom)
+      if (nativeFrom) {
+        Object.defineProperty(globalThis.Iterator, 'from', nativeFrom)
+      } else {
+        delete globalThis.Iterator.from
+      }
     })
 
     it('wraps a bare {next} object and calls next with the original receiver', () => {
@@ -313,7 +317,8 @@ describe('Iterator helpers', () => {
       }
       const wrapped = from(bare)
       expect(wrapped).to.not.equal(bare)
-      expect(wrapped).to.be.instanceOf(globalThis.Iterator)
+      const iteratorPrototype = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()))
+      expect(iteratorPrototype.isPrototypeOf(wrapped)).to.equal(true)
       expect(wrapped.map(x => x * 2).toArray()).to.eql([0, 2, 4])
       expect(thisValues.length).to.be.greaterThan(0)
       for (const t of thisValues) expect(t).to.equal(bare)
@@ -362,6 +367,66 @@ describe('Iterator helpers', () => {
 
     it('iterates strings', () => {
       expect(from('ab').toArray()).to.eql(['a', 'b'])
+    })
+
+    it('next uses its receiver rather than the wrapper it was read from', () => {
+      const counter = () => {
+        const source = {
+          calls: 0,
+          next() {
+            this.calls++
+            return {done: false, value: this.calls}
+          },
+        }
+        return source
+      }
+      const sourceA = counter()
+      const sourceB = counter()
+      const a = from(sourceA)
+      const b = from(sourceB)
+      expect(a.next.call(b)).to.eql({done: false, value: 1})
+      expect(sourceA.calls).to.equal(0)
+      expect(sourceB.calls).to.equal(1)
+    })
+
+    it('next throws TypeError when the receiver is not a wrapper', () => {
+      const wrapped = from({next: () => ({done: false, value: 1})})
+      expect(() => wrapped.next.call({})).to.throw(TypeError)
+      const {next} = wrapped
+      expect(() => next()).to.throw(TypeError)
+    })
+
+    it('return uses its receiver rather than the wrapper it was read from', () => {
+      const makeSource = () => ({
+        calls: 0,
+        next: () => ({done: false, value: 1}),
+        return() {
+          this.calls++
+          return {done: true, value: undefined}
+        },
+      })
+      const sourceA = makeSource()
+      const sourceB = makeSource()
+      const a = from(sourceA)
+      const b = from(sourceB)
+      a.return.call(b)
+      expect(sourceA.calls).to.equal(0)
+      expect(sourceB.calls).to.equal(1)
+    })
+
+    it('return throws TypeError when the receiver is not a wrapper', () => {
+      const wrapped = from({next: () => ({done: false, value: 1})})
+      expect(() => wrapped.return.call({})).to.throw(TypeError)
+      const {return: ret} = wrapped
+      expect(() => ret()).to.throw(TypeError)
+    })
+
+    it('shares next and return across wrappers via the prototype', () => {
+      const a = from({next: () => ({done: true})})
+      const b = from({next: () => ({done: true})})
+      expect(a.next).to.equal(b.next)
+      expect(a.return).to.equal(b.return)
+      expect(Object.prototype.hasOwnProperty.call(a, 'next')).to.equal(false)
     })
 
     it('throws TypeError for non-object, non-string values', () => {

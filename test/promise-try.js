@@ -86,4 +86,49 @@ describe('Promise.try', () => {
     expect(result instanceof Sub).to.equal(true)
     expect(await result).to.equal(1)
   })
+
+  it('finishes constructing the promise before calling the callback', async () => {
+    class Sub extends Promise {
+      constructor(executor) {
+        super(executor)
+        Sub.initialized = true
+      }
+    }
+    Sub.initialized = false
+    const result = await unboundPromiseTry.call(Sub, () => Sub.initialized)
+    // Compare a boolean: chai hangs the runner when serializing a Promise in a failure diff.
+    expect(result).to.equal(true)
+  })
+
+  it('rejects instead of throwing when a custom constructor does not catch executor errors', async () => {
+    const error = new Error('boom')
+    function Custom(executor) {
+      let res
+      let rej
+      const p = new Promise((a, b) => {
+        res = a
+        rej = b
+      })
+      executor(res, rej)
+      return p
+    }
+    let promise
+    expect(() => {
+      promise = unboundPromiseTry.call(Custom, () => {
+        throw error
+      })
+    }).to.not.throw()
+    let caught
+    try {
+      await promise
+    } catch (e) {
+      caught = e
+    }
+    expect(caught === error).to.equal(true)
+  })
+
+  it('throws TypeError when the constructor does not provide resolve and reject', () => {
+    function Broken() {}
+    expect(() => unboundPromiseTry.call(Broken, () => 1)).to.throw(TypeError)
+  })
 })
