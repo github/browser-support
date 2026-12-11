@@ -9,10 +9,12 @@ export function requestIdleCallback(callback: IdleRequestCallback, options: Idle
   const start = Date.now()
   const timeout = options.timeout || 0
   return window.setTimeout(() => {
+    const dispatched = Date.now()
+    const didTimeout = timeout > 0 && dispatched - start > timeout
     const deadline: IdleDeadline = {
-      didTimeout: timeout > 0 && Date.now() - start > timeout,
+      didTimeout,
       timeRemaining() {
-        return Math.max(0, maxDeadline - (Date.now() - start))
+        return didTimeout ? 0 : Math.max(0, maxDeadline - (Date.now() - dispatched))
       },
     }
     callback(deadline)

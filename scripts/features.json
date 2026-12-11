@@ -81,7 +81,7 @@
       "api.Blob.bytes"
     ],
     "global": [
-      "Request.prototype",
+      "Blob.prototype",
       "bytes"
     ]
   },

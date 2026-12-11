@@ -39,4 +39,15 @@ describe('requestIdleCallback', () => {
     })
     expect(first === second).to.equal(true)
   })
+
+  it('measures timeRemaining from dispatch, not from the request', async () => {
+    const remaining = await new Promise(resolve => {
+      requestIdleCallback(deadline => resolve(deadline.timeRemaining()))
+      const until = Date.now() + 60
+      while (Date.now() < until) {
+        // busy-wait to delay the setTimeout dispatch
+      }
+    })
+    expect(remaining > 0).to.equal(true)
+  })
 })
