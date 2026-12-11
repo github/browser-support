@@ -27,15 +27,16 @@ describe('requestIdleCallback', () => {
     expect(didTimeout === false).to.equal(true)
   })
 
-  it('times out once a positive timeout has elapsed', async () => {
-    const didTimeout = await new Promise(resolve => {
+  it('fixes didTimeout when the callback is dispatched', async () => {
+    const [first, second] = await new Promise(resolve => {
       requestIdleCallback(
         deadline => {
-          setTimeout(() => resolve(deadline.didTimeout), 10)
+          const before = deadline.didTimeout
+          setTimeout(() => resolve([before, deadline.didTimeout]), 40)
         },
-        {timeout: 2},
+        {timeout: 20},
       )
     })
-    expect(didTimeout === true).to.equal(true)
+    expect(first === second).to.equal(true)
   })
 })

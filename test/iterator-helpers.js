@@ -45,6 +45,25 @@ describe('Iterator helpers', () => {
     }
   })
 
+  it('installs an Iterator with a prototype when there is no global Iterator', () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'Iterator')
+    try {
+      delete globalThis.Iterator
+      apply()
+      const proto = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()))
+      expect(globalThis.Iterator.prototype === proto).to.equal(true)
+      expect('map' in globalThis.Iterator.prototype).to.equal(true)
+      const result = globalThis.Iterator.prototype.map.call([1, 2][Symbol.iterator](), x => x * 2).toArray()
+      expect(JSON.stringify(result) === '[2,4]').to.equal(true)
+    } finally {
+      if (original) {
+        Object.defineProperty(globalThis, 'Iterator', original)
+      } else {
+        delete globalThis.Iterator
+      }
+    }
+  })
+
   // Helper to create an iterator from an array
   function* arrayIterator(arr) {
     for (const item of arr) {

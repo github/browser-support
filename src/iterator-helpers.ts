@@ -454,7 +454,7 @@ export function apply(): void {
 
   let IteratorConstructor = (globalThis as typeof globalThis & {Iterator?: {from?: unknown}}).Iterator
   if (!IteratorConstructor) {
-    ;(globalThis as typeof globalThis & {Iterator?: unknown}).Iterator = {}
+    ;(globalThis as typeof globalThis & {Iterator?: unknown}).Iterator = {prototype: targetPrototype}
     IteratorConstructor = (globalThis as typeof globalThis & {Iterator?: {from?: unknown}}).Iterator
   }
   if (IteratorConstructor && !('from' in IteratorConstructor)) {
