@@ -5,9 +5,10 @@
 // A row is {section, id, name, href, baselineLow, check, support}:
 //   section      'required' (a `native` entry of scripts/features.json, checked by isSupported()),
 //                'polyfilled' (a `polyfill` entry, provided by apply()) or
-//                'assumed' (Baseline Widely Available on the analysis date, not covered by the other two).
-//   check        how the page detects the feature in the visitor's browser: {kind: 'polyfill', key},
-//                {kind: 'expr', code} or null when it can't be detected.
+//                'assumed' (Baseline Widely Available on the analysis date, not covered by the other two;
+//                reference data only).
+//   check        how the page detects the feature in the visitor's browser: {kind: 'polyfill', key} or
+//                {kind: 'expr', code}. It is null on every assumed row, which the page never probes.
 //   support      per floor browser (same order as `floor`), the version that shipped the feature, or undefined.
 //
 // collectRows() also returns `minimums`, one summary per floor browser: the support target, the version that
@@ -62,126 +63,14 @@ const SECTIONS = [
     id: 'assumed',
     label: 'Assumed',
     title: 'Assumed by the support target',
-    text: 'The target guarantees these Baseline Widely Available features, but isSupported() does not check them at runtime. A browser below the floor can pass isSupported() and still lack one of them. Newest first.',
+    text: 'Baseline Widely Available JavaScript and Web API features expected at the floor, derived from web-features and MDN browser-compat-data. isSupported() does not check these individually at runtime; this list is informational reference data, newest first.',
   },
 ]
 
-// Syntax can't be derived from a compat key. Optional chaining and named capture groups have no web-features id of
-// their own (they sit inside `object-object` and `regexp`), so they have no entry here.
-const SYNTAX = {
-  exponentiation: '1 ** 1',
-  destructuring: 'var {a, ...rest} = { ...{ b: 2 }, a: 1 }; rest.b + a === 3',
-  spread: 'var {a, ...rest} = { ...{ b: 2 }, a: 1 }; rest.b + a === 3',
-  'async-generators':
-    '(async function(){async function*iter(){ yield 1 }let c=0;for await(const i of iter()) { c+= i};return c===1})()',
-  'async-iterators':
-    '(async function(){async function*iter(){ yield 1 }let c=0;for await(const i of iter()) { c+= i};return c===1})()',
-  'optional-catch-binding': 'try{}catch{};true',
-  'nullish-coalescing': 'window.foo ?? true',
-  'logical-assignments': 'let x; x ??= 1',
-  'class-syntax':
-    'class A{a=true;#b=true;static c;static{this.c=true};get b(){return this.#b}};new A().a && new A().b && A.c',
-}
-
-// CSS keys can't be derived, so the checks are written out. These match the ones in src/index.ts.
+// Required rows without a `global` need a hand-written check. These match the ones in src/index.ts.
 const KEY_CHECKS = {
   'css.selectors.modal': "document.body.matches(':modal') === false", // throws a SyntaxError where :modal is unknown
-}
-
-const IDENTIFIER = /^[A-Za-z_$][\w$]*$/
-
-// Keys a window can't test: instance properties (a prototype lookup can't see them) and interfaces that only
-// exist in a worker, a worklet or behind a WebGL extension.
-const UNTESTABLE = [
-  'javascript.builtins.Error.cause',
-  'javascript.builtins.AggregateError.errors', // instance property
-  'javascript.builtins.RegExp.lastIndex', // instance property
-  'javascript.builtins.Intl.Segments', // the result of Segmenter.segment(), not a property of Intl
-  'javascript.builtins.SharedArrayBuffer', // only exposed to cross-origin isolated pages
-  'javascript.builtins.undefined', // a value, not a global that `typeof` can find missing
-  'api.Document.location',
-  'api.Event.isTrusted', // unforgeable instance property
-  'api.AbstractRange.startContainer', // Chromium defines it on Range.prototype
-  'api.AbstractRange.endContainer', // Chromium defines it on Range.prototype
-  // Exposed only in workers, service workers and worklets:
-  'api.AudioWorkletProcessor',
-  'api.Client',
-  'api.Clients',
-  'api.ExtendableEvent',
-  'api.ExtendableMessageEvent',
-  'api.FetchEvent',
-  'api.FileReaderSync',
-  'api.FileSystemFileHandle.createSyncAccessHandle',
-  'api.FileSystemSyncAccessHandle',
-  'api.PushEvent',
-  'api.PushMessageData',
-  'api.WebGLVertexArrayObjectOES',
-  'api.WindowClient',
-  'api.WorkerLocation',
-  'api.WorkerNavigator',
-]
-
-// Interfaces with a single instance whose members are unforgeable: they sit on the object, not on the prototype.
-const SINGLETONS = {Window: 'window', Location: 'location'}
-
-// `javascript.builtins.Iterator` is the iterator protocol, which every browser had long before the `Iterator` global
-// (see its constructor entry). A top-level builtin whose constructor entry shipped at a different version is not the
-// global, so a `typeof` check would report browsers that have the protocol as missing it.
-const versionsAdded = compat =>
-  Object.entries(compat.support)
-    .map(([browser, statements]) => `${browser}:${[statements].flat().map(({version_added}) => version_added)}`)
-    .join()
-const describesGlobal = owner => {
-  const [top, constructor] = [`javascript.builtins.${owner}`, `javascript.builtins.${owner}.${owner}`].map(lookup)
-  return !top || !constructor || versionsAdded(top) === versionsAdded(constructor)
-}
-
-// Mechanical detection from a browser-compat-data key; undefined when a window can't test it reliably. Skipped:
-// - ECMAScript intrinsics that are not globals (AsyncFunction, Generator, TypedArray...), found by their absence from
-//   Node's global object;
-// - owners that are not window globals (WebGL extensions, `*GlobalScope`);
-// - sub-feature names such as `permission_push` or `x_event`, which are not properties.
-function deriveCode(key) {
-  if (key in KEY_CHECKS) return KEY_CHECKS[key]
-  if (UNTESTABLE.some(skipped => key === skipped || key.startsWith(`${skipped}.`))) return
-  const [area, ...rest] = key.split('.')
-  if (area === 'javascript' && rest[0] === 'builtins') {
-    const [, owner, member, ...deeper] = rest
-    if (!IDENTIFIER.test(owner) || !(owner in global) || deeper.length) return
-    if (member === undefined) return describesGlobal(owner) ? `typeof ${owner} !== 'undefined'` : undefined
-    if (member === owner || !IDENTIFIER.test(member) || /[a-z0-9]_[a-z0-9]/.test(member)) return
-    return `'${member}' in ${owner} || (${owner}.prototype != null && '${member}' in ${owner}.prototype)`
-  }
-  if (area === 'api') {
-    const [owner, member, ...deeper] = rest
-    if (!IDENTIFIER.test(owner) || /_|GlobalScope$/.test(owner) || deeper.length) return
-    if (member === undefined) return `typeof ${owner} !== 'undefined'`
-    const isStatic = member.endsWith('_static')
-    const name = isStatic ? member.slice(0, -'_static'.length) : member
-    if (name === owner || !IDENTIFIER.test(name) || name.includes('_')) return
-    if (isStatic) return `'${name}' in ${owner}`
-    // A capitalized member is a named constructor (Audio, Image, Option), which is a global of its own.
-    if (/^[A-Z][a-z]/.test(name)) return `'${name}' in globalThis`
-    // Window is [Global], so its members live on the window itself, not on Window.prototype.
-    return owner in SINGLETONS ? `'${name}' in ${SINGLETONS[owner]}` : `'${name}' in ${owner}.prototype`
-  }
-}
-
-// Every derivable key has to pass, because a browser can ship the interface long before its newer members (Firefox
-// has Clipboard since 63 but Clipboard.read only since 127). Shallower keys go first so `typeof` guards the member
-// checks; Array.prototype.sort is stable, so the feature's own order breaks ties.
-function deriveCheck(keys) {
-  const depth = key => key.split('.').length
-  const codes = [
-    ...new Set(
-      [...keys]
-        .sort((a, b) => depth(a) - depth(b))
-        .map(deriveCode)
-        .filter(Boolean),
-    ),
-  ]
-  if (!codes.length) return null
-  return {kind: 'expr', code: codes.length === 1 ? codes[0] : codes.map(code => `(${code})`).join(' && ')}
+  'javascript.builtins.globalThis': "typeof globalThis === 'object'",
 }
 
 const mdnUrl = keys => keys.map(lookup).find(compat => compat?.mdn_url)?.mdn_url
@@ -240,7 +129,12 @@ export function collectRows() {
   }
   for (const entry of native) {
     const {global, bcd} = entry.feature
-    const check = global ? {kind: 'expr', code: `'${global[1]}' in ${global[0]}`} : deriveCheck(bcd)
+    const check = global
+      ? {kind: 'expr', code: `'${global[1]}' in ${global[0]}`}
+      : KEY_CHECKS[bcd[0]]
+      ? {kind: 'expr', code: KEY_CHECKS[bcd[0]]}
+      : null
+    if (!check) throw new Error(`${bcd[0]} has no \`global\` and no entry in KEY_CHECKS, so the page can't probe it`)
     addManifestRow('required', bcd[0], check, entry)
   }
   for (const entry of polyfills) {
@@ -256,14 +150,13 @@ export function collectRows() {
       .map(([key]) => key)
     if (!keys.length || keys.every(key => covered.has(key))) continue
     const compats = keys.map(lookup).filter(Boolean)
-    const code = SYNTAX[id]
     assumed.push({
       section: 'assumed',
       id,
       name: feature.name,
       href: mdnUrl(keys) ?? feature.spec?.[0],
       baselineLow: feature.status.baseline_low_date.replace('≤', ''),
-      check: code ? {kind: 'expr', code} : deriveCheck(keys),
+      check: null,
       support: floor.map(([browser, version]) => {
         const browserId = BCD_BROWSERS[browser]
         // A key a browser removed or never shipped would otherwise hide when the rest of the feature arrived.
@@ -340,12 +233,6 @@ const browserName = browser => BROWSER_NAMES[browser] ?? browser
 // The symbol is decorative; the sr-only text carries the state for screen readers. docs/template.html's settle()
 // rewrites both.
 function liveCell(check) {
-  if (!check) {
-    return html`<td data-supported="unknown" title="Cannot be detected at runtime">
-      <span class="sr-only">Cannot be detected at runtime</span>
-      <div aria-hidden="true">?</div>
-    </td>`
-  }
   const pending = html`<span class="sr-only">Checking</span>
     <div aria-hidden="true">…</div>`
   if (check.kind === 'polyfill') return html`<td data-polyfill="${check.key}">${pending}</td>`
@@ -390,10 +277,12 @@ export function renderRow(row, floor) {
   const label = row.href ? html`<a href="${row.href}">${name}</a>` : name
   const baseline = row.baselineLow ? html`<span class="baseline">Baseline ${row.baselineLow}</span>` : ''
   const cells = row.support.map((version, index) => supportCell(row, version, floor[index]))
+  // Assumed rows are reference data in a table without a "This browser" column.
+  const live = row.section === 'assumed' ? '' : liveCell(row.check)
   return String(
     html`<tr data-id="${row.id}" data-section="${row.section}" data-name="${row.name.toLowerCase()}">
       <th>${label}${baseline}</th>
-      ${liveCell(row.check)}${cells}
+      ${live}${cells}
     </tr>`,
   )
 }
@@ -427,15 +316,17 @@ export function renderMinimums(minimums) {
 }
 
 function renderSections({rows, floor}) {
-  return SECTIONS.map(({id, title, text}) => {
-    const heading = html`<tr class="section-heading" id="section-${id}" data-section="${id}">
-      <th colspan="${floor.length + 2}">
-        <h2>${title}</h2>
-        <p>${text}</p>
-      </th>
-    </tr>`
-    return [heading, ...rows.filter(row => row.section === id).map(row => renderRow(row, floor))].join('\n')
-  }).join('\n')
+  return SECTIONS.filter(({id}) => id !== 'assumed')
+    .map(({id, title, text}) => {
+      const heading = html`<tr class="section-heading" id="section-${id}" data-section="${id}">
+        <th colspan="${floor.length + 2}">
+          <h2>${title}</h2>
+          <p>${text}</p>
+        </th>
+      </tr>`
+      return [heading, ...rows.filter(row => row.section === id).map(row => renderRow(row, floor))].join('\n')
+    })
+    .join('\n')
 }
 
 function renderNav(rows) {
@@ -493,6 +384,7 @@ function build() {
 
   const heading = ({browser, version}) => `${browserName(browser)} ${version}+`
   const floor = data.floor.map(([browser, version]) => ({browser, version}))
+  const assumedRows = data.rows.filter(row => row.section === 'assumed')
   const template = readFileSync(join(root, 'docs', 'template.html'), 'utf8')
   const page = fill(template, {
     date: escapeHtml(data.date),
@@ -502,11 +394,14 @@ function build() {
       ? ' Browserslist tracks only the latest release for Chrome Android and Firefox Android.'
       : '',
     nav: renderNav(data.rows),
-    colspan: String(floor.length + 2),
     sha: escapeHtml(commit),
     columns: floor.map(column => html`<th>${heading(column)}</th>`).join('\n'),
     minimums: renderMinimums(data.minimums),
     sections: renderSections(data),
+    assumedCount: String(assumedRows.length),
+    assumedText: escapeHtml(SECTIONS.find(({id}) => id === 'assumed').text),
+    assumedRows: assumedRows.map(row => renderRow(row, data.floor)).join('\n'),
+    assumedColspan: String(floor.length + 1),
   })
   writeFileSync(join(site, 'index.html'), page)
   const counts = SECTIONS.map(({id}) => `${data.rows.filter(row => row.section === id).length} ${id}`)

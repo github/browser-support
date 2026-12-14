@@ -9,33 +9,20 @@ import {analyzeFeatures} from './analyze-features.js'
 const manifest = JSON.parse(readFileSync(new URL('./features.json', import.meta.url), 'utf8'))
 const {rows, floor, minimums} = collectRows()
 
-test('Promise.withResolvers is an assumed feature with a runtime check', () => {
+test('Promise.withResolvers is a reference-only assumed feature', () => {
   const row = rows.find(({id}) => id === 'promise-withresolvers')
   assert.equal(row?.section, 'assumed')
   assert.equal(row.baselineLow, '2024-03-05')
-  assert.equal(row.check?.kind, 'expr')
-  assert.match(row.check.code, /^'withResolvers' in Promise/)
+  assert.equal(row.check, null)
   assert.equal(row.support.length, floor.length)
+  const rendered = renderRow(row, floor)
+  assert.doesNotMatch(rendered, /data-code|data-polyfill/)
+  assert.equal(rendered.match(/<td[\s>]/g).length, floor.length)
+  assert.match(rendered, /<span class="baseline">Baseline 2024-03-05<\/span>/)
 })
 
-test('the iterators row does not mistake the iterator protocol for the Iterator global', () => {
-  const row = rows.find(({id}) => id === 'iterators')
-  assert.equal(row?.section, 'assumed')
-  assert.doesNotMatch(row.check?.code ?? '', /\bIterator\b/)
-})
-
-test('a feature is checked on every one of its keys, not only the first', () => {
-  const {code} = rows.find(({id}) => id === 'async-clipboard').check
-  for (const part of [
-    "typeof Clipboard !== 'undefined'",
-    "'read' in Clipboard.prototype",
-    "typeof ClipboardItem !== 'undefined'",
-  ]) {
-    assert.ok(code.includes(part), `${part} is missing from ${code}`)
-  }
-  assert.ok(code.indexOf('typeof Clipboard ') < code.indexOf("'read' in Clipboard.prototype"))
-  const parts = code.split(' && ')
-  assert.equal(new Set(parts).size, parts.length)
+test('no assumed row is live-probed and every live row has a check', () => {
+  for (const row of rows) assert.equal(row.check === null, row.section === 'assumed', row.id)
 })
 
 test('every polyfill and every native check has a row in its section', () => {
@@ -266,7 +253,6 @@ test('every polyfilled row of the real table follows the floor comparison', () =
 test('an assumed row shows its Baseline date, and each row carries its section and lowercase name', () => {
   const row = rows.find(({id}) => id === 'promise-withresolvers')
   const rendered = renderRow(row, floor)
-  assert.match(rendered, /<span class="baseline">Baseline 2024-03-05<\/span>/)
   assert.match(rendered, /data-section="assumed" data-name="promise\.withresolvers\(\)"/)
 })
 
@@ -278,13 +264,9 @@ test('the :modal required row is probed like src/index.ts does', () => {
 
 test('live cells carry a sr-only status label and hide their symbol from screen readers', () => {
   const live = check =>
-    renderRow({section: 'assumed', id: 'x', name: 'x', baselineLow: null, check, support: []}, []).match(
+    renderRow({section: 'required', id: 'x', name: 'x', baselineLow: null, check, support: []}, []).match(
       /<td[^>]*>[\s\S]*?<\/td>/,
     )[0]
-  assert.match(
-    live(null),
-    /data-supported="unknown"[^>]*>\s*<span class="sr-only">Cannot be detected at runtime<\/span>\s*<div aria-hidden="true">\?<\/div>/,
-  )
   for (const check of [
     {kind: 'expr', code: 'true'},
     {kind: 'polyfill', key: 'x'},
@@ -341,7 +323,7 @@ test('interpolated names and checks are escaped', () => {
   assert.equal(escapeHtml(`${lt}b class="a" id='b'>&`), '&lt;b class=&quot;a&quot; id=&#39;b&#39;&gt;&amp;')
   const html = renderRow(
     {
-      section: 'assumed',
+      section: 'required',
       id: `"${lt}script>`,
       name: `${lt}img src=x onerror=alert(1)>`,
       href: 'https://example.com/?a="b"',

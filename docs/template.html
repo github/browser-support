@@ -308,6 +308,52 @@
       .filter-count {
         color: #57606a;
       }
+      .assumed-section {
+        margin: 32px 0;
+        scroll-margin-top: 24px;
+      }
+      #assumed-details {
+        border: 1px solid #d0d7de;
+        border-radius: 6px;
+        scroll-margin-top: 24px;
+      }
+      #assumed-details > summary {
+        padding: 12px 16px;
+        background: #f6f8fa;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 14px;
+        line-height: 21px;
+      }
+      #assumed-details[open] > summary {
+        border-bottom: 1px solid #d0d7de;
+        border-radius: 6px 6px 0 0;
+      }
+      #assumed-details summary h2 {
+        display: inline;
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        line-height: 24px;
+        color: #24292f;
+      }
+      .assumed-hint {
+        display: block;
+        color: #57606a;
+      }
+      .assumed-desc {
+        margin: 12px 16px 0;
+        font-size: 14px;
+        line-height: 21px;
+      }
+      #assumed-details .table-wrap {
+        padding: 0 16px 12px;
+        box-sizing: border-box;
+      }
+      #no-matches {
+        font-size: 14px;
+        text-align: center;
+      }
       .sr-only {
         position: absolute;
         width: 1px;
@@ -370,15 +416,14 @@
         <label class="toggle"><input type="checkbox" id="only-gaps" /> Only missing or polyfilled</label>
         <span id="filter-count" class="filter-count"></span>
       </div>
-      <div class="table-wrap">
-      <table class="features">
+      <div class="table-wrap" id="live-wrap">
+      <table class="features" id="live-table">
         <caption>
           <details open>
             <summary>Key</summary>
             <p><span></span>Available natively in this browser.</p>
             <p><span class="unsupported">!</span>Not available in this browser.</p>
             <p><span class="polyfilled">*</span>Polyfilled using this library: not available natively in this browser, or, in a floor column, added after that floor version, so the floor browser needs apply().</p>
-            <p><span class="unknown">?</span>Cannot be detected at runtime.</p>
           </details>
         </caption>
         <thead>
@@ -390,12 +435,35 @@
         </thead>
         <tbody>
           {{sections}}
-          <tr id="no-matches" hidden>
-            <td colspan="{{colspan}}">No matching features.</td>
-          </tr>
         </tbody>
       </table>
       </div>
+      <p id="no-matches" hidden>No matching features.</p>
+      <section id="section-assumed" class="assumed-section">
+        <details id="assumed-details">
+          <summary>
+            <h2>Assumed by the support target ({{assumedCount}})</h2>
+            <span class="assumed-hint">Reference list from web-features and MDN, not checked by isSupported(). Click to expand or search above.</span>
+          </summary>
+          <p class="assumed-desc">{{assumedText}}</p>
+          <div class="table-wrap">
+            <table class="features assumed-table">
+              <thead>
+                <tr>
+                  <th></th>
+                  {{columns}}
+                </tr>
+              </thead>
+              <tbody>
+                {{assumedRows}}
+                <tr id="no-assumed-matches" hidden>
+                  <td colspan="{{assumedColspan}}">No matching assumed features.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
     </div>
     <script>
       function getBrowser(useragent) {
@@ -449,28 +517,55 @@
         verdictEl.querySelector('.verdict-counts').textContent = current.counts
       }
 
+      const assumedSection = document.getElementById('section-assumed')
+      const assumedDetails = document.getElementById('assumed-details')
+      // Whether the reader opened the assumed table themselves, so a search only borrows it while a query is active.
+      let userOpenedAssumed = false
+      assumedDetails.querySelector('summary').addEventListener('click', () => {
+        userOpenedAssumed = !assumedDetails.open
+      })
+      document.querySelector('.section-nav a[href="#section-assumed"]').addEventListener('click', () => {
+        userOpenedAssumed = true
+        assumedDetails.open = true
+      })
+
       function applyFilter() {
         const query = filterInput.value.trim().toLowerCase()
-        const rows = document.querySelectorAll('tr[data-id]')
+        const matchesQuery = row =>
+          !query || row.getAttribute('data-name').includes(query) || row.getAttribute('data-id').toLowerCase().includes(query)
+        const liveRows = document.querySelectorAll('#live-table tr[data-id]')
+        const assumedRows = document.querySelectorAll('#assumed-details tr[data-id]')
         const visible = new Set()
-        let shown = 0
-        for (const row of rows) {
+        let liveShown = 0
+        for (const row of liveRows) {
           const state = row.querySelector('td:first-of-type').getAttribute('data-supported')
-          const matches =
-            (!query || row.getAttribute('data-name').includes(query) || row.getAttribute('data-id').toLowerCase().includes(query)) &&
-            (!onlyGaps.checked || state === 'false' || state === 'polyfilled')
+          const matches = matchesQuery(row) && (!onlyGaps.checked || state === 'false' || state === 'polyfilled')
           row.hidden = !matches
           if (matches) {
-            shown++
+            liveShown++
             visible.add(row.getAttribute('data-section'))
           }
+        }
+        // Assumed rows are reference data with no live state, so "Only missing or polyfilled" hides them all.
+        let assumedShown = 0
+        for (const row of assumedRows) {
+          const matches = !onlyGaps.checked && matchesQuery(row)
+          row.hidden = !matches
+          if (matches) assumedShown++
         }
         for (const heading of document.querySelectorAll('.section-heading')) {
           heading.hidden = !visible.has(heading.getAttribute('data-section'))
         }
+        assumedSection.hidden = onlyGaps.checked
+        assumedDetails.open = (query !== '' && assumedShown > 0) || userOpenedAssumed
+        document.getElementById('no-assumed-matches').hidden = assumedShown > 0
+        document.getElementById('live-wrap').hidden = liveShown === 0
+        const shown = liveShown + assumedShown
         document.getElementById('no-matches').hidden = shown > 0
         document.getElementById('filter-count').textContent =
-          query || onlyGaps.checked ? 'Showing ' + shown + ' of ' + rows.length : ''
+          query || onlyGaps.checked
+            ? 'Showing ' + shown + ' of ' + (liveRows.length + (onlyGaps.checked ? 0 : assumedRows.length))
+            : ''
       }
 
       filterInput.addEventListener('input', applyFilter)
@@ -501,7 +596,7 @@
       window.__docsChecksReady.then(() => {
         applyFilter()
 
-        const count = state => document.querySelectorAll('tr[data-id] > td:first-of-type[data-supported="' + state + '"]').length
+        const count = state => document.querySelectorAll('#live-table tr[data-id] > td:first-of-type[data-supported="' + state + '"]').length
         const [native, polyfilled, missing, unknown] = ['true', 'polyfilled', 'false', 'unknown'].map(count)
         const name = browser + ' ' + version
         let state = 'unsupported'
@@ -516,7 +611,8 @@
         renderVerdict({
           state,
           text,
-          counts: native + ' native · ' + polyfilled + ' polyfilled · ' + missing + ' missing · ' + unknown + ' undetectable',
+          counts:
+            native + ' native · ' + polyfilled + ' polyfilled · ' + missing + ' missing' + (unknown > 0 ? ' · ' + unknown + ' undetectable' : ''),
         })
       })
     </script>
