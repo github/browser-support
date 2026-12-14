@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {analyzeFeatures, isRemovedAtFloor, lookup, runtimeAdded} from './analyze-features.js'
+import {analyzeFeatures, isRemovedAtFloor, lookup, measuredCompats, runtimeAdded} from './analyze-features.js'
 
 const targets = new Map([['firefox', ['126']]])
 const compat = firefox => ({support: {firefox}})
@@ -54,6 +54,15 @@ test('baseSupport rejects every version below the floor that lacks a detectable 
   const {baseSupportFloor, errors} = analyzeFeatures()
   assert.deepEqual(baseSupportFloor.leaks, [])
   assert.deepEqual(errors, [])
+})
+
+test('a multi-key native entry measures the key of its global property', () => {
+  const bcd = ['api.AbortSignal.timeout_static', 'api.AbortSignal.any_static']
+  const [compatForTimeout] = measuredCompats({bcd, global: ['AbortSignal', 'timeout']})
+  assert.equal(compatForTimeout, lookup(bcd[0]))
+  assert.equal(measuredCompats({bcd, global: ['AbortSignal', 'timeout']}).length, 1)
+  assert.equal(measuredCompats({bcd, global: ['AbortSignal', 'missing']}).length, 2)
+  assert.equal(measuredCompats({bcd}).length, 2)
 })
 
 test('baseSupport leaks surface when the Baseline Widely Available date moves ahead of baseSupport', () => {

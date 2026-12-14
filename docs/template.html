@@ -330,7 +330,7 @@
       function getBrowser(useragent) {
         if ('userAgentData' in navigator) {
           // Chrome and Edge randomize the position of the GREASE brand ("Not)A;Brand"), so drop it before picking.
-          const brands = Array.from(navigator.userAgentData.brands).filter(({brand}) => !/^Not\W/i.test(brand))
+          const brands = Array.from(navigator.userAgentData.brands).filter(({brand}) => !/^Not[\W_]/i.test(brand))
           const picked = brands.pop()
           if (picked) return [picked.brand, picked.version]
         }

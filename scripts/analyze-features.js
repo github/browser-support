@@ -189,19 +189,27 @@ function isDetectable(key) {
   return name !== owner && NAME.test(name)
 }
 
+// baseSupport checks `entry.global`'s property, so the BCD key for that property is what the entry measures. Without a
+// `global` or a matching key, every key counts and the earliest one is the conservative guarantee.
+export function measuredCompats(entry) {
+  const prop = entry.global?.[1]
+  const matched = prop ? entry.bcd.filter(key => key.endsWith(`.${prop}`) || key.endsWith(`.${prop}_static`)) : []
+  return (matched.length ? matched : entry.bcd).map(lookup).filter(Boolean)
+}
+
 // The upper bound (floorSupport) only proves every baseSupport check passes in the floor browsers. This is the lower
 // bound: baseSupport must also reject the versions just below the floor. `enforced` is the highest version at which
 // every baseSupport check is true at runtime, so a detectable Baseline Widely Available key that arrived later (but
 // at or before the floor) is a leak: browsers between `enforced` and that version pass isSupported() without it.
 function checkBaseSupportFloor(targets, nativeEntries, polyfillKeys, cutoff, errors) {
   const baseSupportFloor = {enforced: [], leaks: []}
-  const nativeCompats = nativeEntries.map(entry => entry.bcd.map(lookup).filter(Boolean)).filter(c => c.length)
+  const nativeCompats = nativeEntries.map(measuredCompats).filter(c => c.length)
   const candidates = []
   for (const [id, feature] of Object.entries(webFeatures)) {
     if (feature.kind !== 'feature') continue
     for (const [key, status] of Object.entries(feature.status.by_compat_key ?? {})) {
       if (!isDetectable(key) || polyfillKeys.has(key)) continue
-      if (!isWidelyAvailable(status, cutoff) || !isFloorBacked(feature, status, cutoff)) continue
+      if (!isWidelyAvailable(status, cutoff)) continue
       const compat = lookup(key)
       if (compat) candidates.push({id, key, compat})
     }
