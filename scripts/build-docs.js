@@ -82,6 +82,11 @@ const SYNTAX = {
     'class A{a=true;#b=true;static c;static{this.c=true};get b(){return this.#b}};new A().a && new A().b && A.c',
 }
 
+// CSS keys can't be derived, so the checks are written out. These match the ones in src/index.ts.
+const KEY_CHECKS = {
+  'css.selectors.modal': "document.body.matches(':modal') === false", // throws a SyntaxError where :modal is unknown
+}
+
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/
 
 // Keys a window can't test: instance properties (a prototype lookup can't see them) and interfaces that only
@@ -136,6 +141,7 @@ const describesGlobal = owner => {
 // - owners that are not window globals (WebGL extensions, `*GlobalScope`);
 // - sub-feature names such as `permission_push` or `x_event`, which are not properties.
 function deriveCode(key) {
+  if (key in KEY_CHECKS) return KEY_CHECKS[key]
   if (UNTESTABLE.some(skipped => key === skipped || key.startsWith(`${skipped}.`))) return
   const [area, ...rest] = key.split('.')
   if (area === 'javascript' && rest[0] === 'builtins') {
@@ -283,10 +289,19 @@ const html = (strings, ...values) => new Markup(strings.reduce((out, text, i) =>
 
 const browserName = browser => BROWSER_NAMES[browser] ?? browser
 
+// The symbol is decorative; the sr-only text carries the state for screen readers. docs/template.html's settle()
+// rewrites both.
 function liveCell(check) {
-  if (!check) return html`<td data-supported="unknown" title="Cannot be detected at runtime"><div>?</div></td>`
-  if (check.kind === 'polyfill') return html`<td data-polyfill="${check.key}"><div>…</div></td>`
-  return html`<td data-code="${check.code}"><div>…</div></td>`
+  if (!check) {
+    return html`<td data-supported="unknown" title="Cannot be detected at runtime">
+      <span class="sr-only">Cannot be detected at runtime</span>
+      <div aria-hidden="true">?</div>
+    </td>`
+  }
+  const pending = html`<span class="sr-only">Checking</span>
+    <div aria-hidden="true">…</div>`
+  if (check.kind === 'polyfill') return html`<td data-polyfill="${check.key}">${pending}</td>`
+  return html`<td data-code="${check.code}">${pending}</td>`
 }
 
 const compareVersion = (a, b) => {
@@ -375,23 +390,25 @@ const fill = (template, values) =>
     return values[name]
   })
 
-// lib/index.js imports its npm dependencies by bare specifier, which a browser can't resolve. Copy each one into
-// _site/vendor and map it, so the page runs the build as published.
-function vendorImports(site) {
-  const imports = {}
-  const bare = /\bfrom '([^./'][^']*)'/
+// lib/*.js import their npm dependencies by bare specifier, which a browser can't resolve. Copy each one into
+// _site/vendor and rewrite the import to a relative path. An import map would do the same, but browsers below the
+// floor (Safari < 16.4, Firefox < 108) ignore it and the module would fail to load.
+export function vendorImports(site) {
+  const bare = /\bfrom (['"])([^./'"][^'"]*)\1/g
   for (const file of readdirSync(join(site, 'lib')).filter(name => name.endsWith('.js'))) {
-    for (const [, specifier] of readFileSync(join(site, 'lib', file), 'utf8').matchAll(new RegExp(bare, 'g'))) {
-      if (imports[specifier]) continue
+    const path = join(site, 'lib', file)
+    const rewritten = readFileSync(path, 'utf8').replace(bare, (_, quote, specifier) => {
       const source = fileURLToPath(import.meta.resolve(specifier))
-      if (bare.test(readFileSync(source, 'utf8'))) throw new Error(`${specifier} imports another package; map it too`)
+      if (new RegExp(bare.source).test(readFileSync(source, 'utf8'))) {
+        throw new Error(`${specifier} imports another package; vendor it too`)
+      }
       const target = `vendor/${specifier}.js`
       mkdirSync(dirname(join(site, target)), {recursive: true})
       copyFileSync(source, join(site, target))
-      imports[specifier] = `./${target}`
-    }
+      return `from ${quote}../${target}${quote}`
+    })
+    writeFileSync(path, rewritten)
   }
-  return imports
 }
 
 function sha() {
@@ -410,7 +427,7 @@ function build() {
   mkdirSync(site)
   cpSync(lib, join(site, 'lib'), {recursive: true})
   copyFileSync(join(root, 'docs', 'favicon.ico'), join(site, 'favicon.ico'))
-  const importmap = JSON.stringify({imports: vendorImports(site)}).replaceAll('<', '\\u003c')
+  vendorImports(site)
 
   const heading = ({browser, version}) => `${browserName(browser)} ${version}+`
   const floor = data.floor.map(([browser, version]) => ({browser, version}))
@@ -425,7 +442,6 @@ function build() {
     nav: renderNav(data.rows),
     colspan: String(floor.length + 2),
     sha: escapeHtml(commit),
-    importmap,
     columns: floor
       .map(column => html`<th data-browser="${column.browser}" data-floor="${column.version}">${heading(column)}</th>`)
       .join('\n'),

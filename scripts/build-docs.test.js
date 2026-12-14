@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {test} from 'node:test'
-import {collectRows, escapeHtml, renderRow} from './build-docs.js'
+import {collectRows, escapeHtml, renderRow, vendorImports} from './build-docs.js'
 
 const manifest = JSON.parse(readFileSync(new URL('./features.json', import.meta.url), 'utf8'))
 const {rows, floor} = collectRows()
@@ -158,6 +160,51 @@ test('an assumed row shows its Baseline date, and each row carries its section a
   const rendered = renderRow(row, floor)
   assert.match(rendered, /<span class="baseline">Baseline 2024-03-05<\/span>/)
   assert.match(rendered, /data-section="assumed" data-name="promise\.withresolvers\(\)"/)
+})
+
+test('the :modal required row is probed like src/index.ts does', () => {
+  const row = rows.find(({id}) => id === 'css.selectors.modal')
+  assert.equal(row?.section, 'required')
+  assert.deepEqual(row.check, {kind: 'expr', code: "document.body.matches(':modal') === false"})
+})
+
+test('live cells carry a sr-only status label and hide their symbol from screen readers', () => {
+  const live = check =>
+    renderRow({section: 'assumed', id: 'x', name: 'x', baselineLow: null, check, support: []}, []).match(
+      /<td[^>]*>[\s\S]*?<\/td>/,
+    )[0]
+  assert.match(
+    live(null),
+    /data-supported="unknown"[^>]*>\s*<span class="sr-only">Cannot be detected at runtime<\/span>\s*<div aria-hidden="true">\?<\/div>/,
+  )
+  for (const check of [
+    {kind: 'expr', code: 'true'},
+    {kind: 'polyfill', key: 'x'},
+  ]) {
+    assert.match(live(check), /<span class="sr-only">Checking<\/span>\s*<div aria-hidden="true">…<\/div>/)
+  }
+})
+
+test('vendorImports rewrites bare imports to relative paths and the page has no import map', () => {
+  const site = mkdtempSync(join(tmpdir(), 'build-docs-'))
+  try {
+    mkdirSync(join(site, 'lib'))
+    writeFileSync(
+      join(site, 'lib', 'index.js'),
+      `import * as a from './a.js'\nimport * as b from 'invokers-polyfill/fn'\nimport * as c from "invokers-polyfill/fn"\n`,
+    )
+    vendorImports(site)
+    const rewritten = readFileSync(join(site, 'lib', 'index.js'), 'utf8')
+    assert.equal(
+      rewritten,
+      `import * as a from './a.js'\nimport * as b from '../vendor/invokers-polyfill/fn.js'\nimport * as c from "../vendor/invokers-polyfill/fn.js"\n`,
+    )
+    assert.doesNotMatch(rewritten, /from ['"][^./'"]/)
+    assert.ok(readFileSync(join(site, 'vendor', 'invokers-polyfill', 'fn.js'), 'utf8').length > 0)
+  } finally {
+    rmSync(site, {recursive: true, force: true})
+  }
+  assert.doesNotMatch(readFileSync(new URL('../docs/template.html', import.meta.url), 'utf8'), /importmap/)
 })
 
 test('interpolated names and checks are escaped', () => {

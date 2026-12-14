@@ -317,6 +317,17 @@
       .filter-count {
         color: #57606a;
       }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
       .table-wrap {
         width: 100%;
       }
@@ -380,9 +391,6 @@
       </table>
       </div>
     </div>
-    <script type="importmap">
-      {{importmap}}
-    </script>
     <script>
       function getBrowser(useragent) {
         if ('userAgentData' in navigator) {
@@ -401,9 +409,17 @@
       const [browser, version] = getBrowser(navigator.userAgent)
       document.getElementById('your-browser').innerText = browser + ' ' + version
 
+      const STATUS = {
+        true: 'Available natively',
+        false: 'Not available',
+        polyfilled: 'Polyfilled by apply()',
+        unknown: 'Cannot be detected at runtime',
+      }
+      // The symbol is aria-hidden; the sr-only text is what a screen reader announces for the cell.
       function settle(el, state, mark) {
         el.setAttribute('data-supported', state)
         el.querySelector('div').textContent = mark
+        el.querySelector('.sr-only').textContent = STATUS[state]
       }
       // A direct eval inside a function keeps the snippets' `var` declarations out of the global scope.
       const run = code => eval(code)
