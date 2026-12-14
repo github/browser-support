@@ -100,7 +100,7 @@ jobs:
             # error line. A crash prints no error lines, so fall back to the full output.
             grep '^error ' "$RUNNER_TEMP/check.txt" | grep -v '^error baseline widely available (cutoff ' > "$RUNNER_TEMP/gaps.txt" || cp "$RUNNER_TEMP/check.txt" "$RUNNER_TEMP/gaps.txt"
             {
-              echo "\`npm run check:features\` fails on the default branch. Assign this issue to Copilot to draft the missing polyfill, or write it by hand:"
+              echo "\`npm run check:features\` fails on the default branch. Assign this issue to Copilot to fix the support gap (add a missing polyfill or tighten \`baseSupport\`), or fix it by hand:"
               echo
               echo '```'
               cat "$RUNNER_TEMP/gaps.txt"

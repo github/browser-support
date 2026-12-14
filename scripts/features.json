@@ -428,5 +428,104 @@
       "globalThis",
       "reportError"
     ]
+  },
+  {
+    "kind": "native",
+    "name": "Set.prototype.union",
+    "bcd": [
+      "javascript.builtins.Set.union"
+    ],
+    "global": [
+      "Set.prototype",
+      "union"
+    ]
+  },
+  {
+    "kind": "native",
+    "name": "Set.prototype.intersection",
+    "bcd": [
+      "javascript.builtins.Set.intersection"
+    ],
+    "global": [
+      "Set.prototype",
+      "intersection"
+    ]
+  },
+  {
+    "kind": "native",
+    "name": "Set.prototype.difference",
+    "bcd": [
+      "javascript.builtins.Set.difference"
+    ],
+    "global": [
+      "Set.prototype",
+      "difference"
+    ]
+  },
+  {
+    "kind": "native",
+    "name": "Set.prototype.symmetricDifference",
+    "bcd": [
+      "javascript.builtins.Set.symmetricDifference"
+    ],
+    "global": [
+      "Set.prototype",
+      "symmetricDifference"
+    ]
+  },
+  {
+    "kind": "native",
+    "name": "Set.prototype.isSubsetOf",
+    "bcd": [
+      "javascript.builtins.Set.isSubsetOf"
+    ],
+    "global": [
+      "Set.prototype",
+      "isSubsetOf"
+    ]
+  },
+  {
+    "kind": "native",
+    "name": "Set.prototype.isSupersetOf",
+    "bcd": [
+      "javascript.builtins.Set.isSupersetOf"
+    ],
+    "global": [
+      "Set.prototype",
+      "isSupersetOf"
+    ]
+  },
+  {
+    "kind": "native",
+    "name": "Set.prototype.isDisjointFrom",
+    "bcd": [
+      "javascript.builtins.Set.isDisjointFrom"
+    ],
+    "global": [
+      "Set.prototype",
+      "isDisjointFrom"
+    ]
+  },
+  {
+    "kind": "native",
+    "name": "ShadowRoot.prototype.clonable",
+    "bcd": [
+      "api.ShadowRoot.clonable"
+    ],
+    "global": [
+      "ShadowRoot.prototype",
+      "clonable"
+    ]
+  },
+  {
+    "kind": "native",
+    "name": "CSSImportRule.prototype.supportsText",
+    "bcd": [
+      "api.CSSImportRule.supportsText"
+    ],
+    "global": [
+      "CSSImportRule.prototype",
+      "supportsText"
+    ]
   }
 ]

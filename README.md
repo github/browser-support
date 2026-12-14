@@ -87,7 +87,7 @@ The support target is the `browserslist` field in `package.json` (`baseline wide
 
 After `apply()`, every [Baseline Widely Available](https://web-platform-dx.github.io/web-features/) JavaScript and Web API feature works in every target browser, either natively or through a polyfill. `npm run check:features` (runs in `pretest`) enforces this by comparing the target with [web-features](https://github.com/web-platform-dx/web-features) and MDN browser-compat-data, and fails when a target browser lacks such a feature and no polyfill in `scripts/features.json` provides it. CSS and HTML features are out of scope since they can't be polyfilled here. Two cases only warn: a feature a browser has since removed, and a key that is widely available on its own while the browserslist floor, which follows feature-level dates, has not caught up.
 
-The same command fails when a target browser lacks a feature that `baseSupport` requires. It warns, without failing, when a polyfill is no longer needed by any target. The browser tests fail when the polyfills listed in `scripts/features.json` differ from the ones registered in `polyfills`.
+The same command fails when a target browser lacks a feature that `baseSupport` requires. It also checks the lower bound: it computes the runtime floor `baseSupport` actually enforces, counting partial implementations where a property already exists, and fails when a detectable Baseline Widely Available feature leaks to browsers below the floor. It warns, without failing, when a polyfill is no longer needed by any target. The browser tests fail when the polyfills listed in `scripts/features.json` differ from the ones registered in `polyfills`.
 
 Polyfills beyond that contract (`URL.parse()`, `bytes()`) are kept because developers may call them before every target browser ships them. The daily sync removes them once the floor supports them.
 
@@ -100,7 +100,7 @@ Keeping the target current is automated:
   - The workflow closes the PR once nothing is removable.
   - The workflow replaces the branch with a force-with-lease push. Once anyone other than the workflow pushes to the `sync-polyfills` branch, the workflow stops updating, closing or starting CI for that PR, and logs a notice. To hand the PR back to the workflow, close it or delete the branch.
   - The workflow needs the repository setting "Allow GitHub Actions to create and approve pull requests".
-  - If `main` has a gap, the workflow opens a "Browser support target is missing features" issue instead. Assign that issue to Copilot to draft the missing polyfill. The workflow updates an open issue when its content changes and closes it once resolved.
+  - If `main` has a gap, the workflow opens a "Browser support target is missing features" issue instead. Assign that issue to Copilot to fix the support gap. The workflow updates an open issue when its content changes and closes it once resolved.
 
 ## Contributing
 
