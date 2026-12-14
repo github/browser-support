@@ -134,8 +134,8 @@ jobs:
           # A bare assignment keeps bash -e's exit check, so a failed lookup fails the step instead of reading as an absent branch.
           remote=$(git ls-remote origin "refs/heads/$SYNC_BRANCH")
           head=${remote%%[[:space:]]*}
-          # Qualified with the owner, so a fork's branch of the same name can't match.
-          pr=$(gh pr list --head "${GH_REPO%/*}:$SYNC_BRANCH" --state open --json number --jq '.[0].number // empty')
+          # Exclude cross-repository PRs so a fork's branch of the same name can't match (gh pr list --head doesn't take owner:branch).
+          pr=$(gh pr list --head "$SYNC_BRANCH" --state open --json number,isCrossRepository --jq 'map(select(.isCrossRepository | not))[0].number // empty')
 
           # The workflow regenerates the branch from the default branch, so it only replaces a head it made itself:
           # one commit on top of the default branch, authored and committed by the bot. Any other head carries a maintainer's
