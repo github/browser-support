@@ -35,7 +35,7 @@ The [documentation site](https://github.github.com/browser-support/) shows which
 - **Polyfilled by `apply()`**: one row per polyfill. `apply()` installs the polyfill in a browser that lacks the feature.
 - **Assumed by the support target**: every Baseline Widely Available JavaScript and Web API feature that the target guarantees but `isSupported()` does not check at runtime. A browser below the floor can pass `isSupported()` and still lack one of them, for example `Promise.withResolvers()`.
 
-Each row has a "This browser" cell that tests your browser live, and one cell per floor browser with the version that shipped the feature. A grey `?` marks a feature that can't be detected at runtime.
+Each row has a "This browser" cell that tests your browser live, and one cell per floor browser with the version that shipped the feature. A grey `?` marks a feature that can't be detected at runtime. The toolbar also has a browser and version picker that shows the support verdict of any floor browser at any version and filters the table to its gaps. The selection syncs to the `?browser=&version=` URL parameters, so a lookup can be shared as a link.
 
 The page tests the `lib/` built from the same commit as the page, not the last npm release. The header shows that commit, the analysis date and the floor.
 

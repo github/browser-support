@@ -9,12 +9,22 @@
 //   check        how the page detects the feature in the visitor's browser: {kind: 'polyfill', key},
 //                {kind: 'expr', code} or null when it can't be detected.
 //   support      per floor browser (same order as `floor`), the version that shipped the feature, or undefined.
+//   runtimeSupport  on 'required' rows, per floor browser, the earliest version at which isSupported()'s check passes
+//                (null on other rows).
 import {execFileSync} from 'node:child_process'
 import {cpSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {dirname, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {features as webFeatures} from 'web-features'
-import {BCD_BROWSERS, addedAt, analyzeFeatures, isWidelyAvailable, lookup} from './analyze-features.js'
+import {
+  BCD_BROWSERS,
+  addedAt,
+  analyzeFeatures,
+  isWidelyAvailable,
+  lookup,
+  measuredCompats,
+  runtimeAdded,
+} from './analyze-features.js'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 
@@ -174,7 +184,7 @@ const mdnUrl = keys => keys.map(lookup).find(compat => compat?.mdn_url)?.mdn_url
  *   floor: Array<[string, string]>,
  *   date: string,
  *   cutoff: string,
- *   rows: Array<{section: string, id: string, name: string, href?: string, baselineLow: string | null, check: object | null, support: Array<string | undefined>}>,
+ *   rows: Array<{section: string, id: string, name: string, href?: string, baselineLow: string | null, check: object | null, support: Array<string | undefined>, runtimeSupport: Array<string | undefined> | null}>,
  *   errors: string[],
  * }}
  */
@@ -189,6 +199,16 @@ export function collectRows() {
   const covered = new Set()
   const rows = []
 
+  // The earliest version at which baseSupport's check for this entry passes, as checkBaseSupportFloor measures it.
+  const runtimeSupport = feature =>
+    floor.map(([browser, version]) =>
+      measuredCompats(feature)
+        .map(compat => runtimeAdded(compat, BCD_BROWSERS[browser], version))
+        .filter(Boolean)
+        .sort(compareVersion)
+        .at(0),
+    )
+
   const addManifestRow = (section, id, check, {feature, added}) => {
     for (const key of feature.bcd) covered.add(key)
     rows.push({
@@ -199,6 +219,7 @@ export function collectRows() {
       baselineLow: null,
       check,
       support: order.map(index => added[index][1]),
+      runtimeSupport: section === 'required' ? runtimeSupport(feature) : null,
     })
   }
   for (const entry of native) {
@@ -277,12 +298,24 @@ const compareVersion = (a, b) => {
   return 0
 }
 
+// data-added is the version that shipped the feature. data-runtime is the earlier version at which baseSupport's
+// `'prop' in Owner` check already passes (a partial implementation), set only on required rows where they differ.
+function versionAttributes(row, version, browserId, runtimeVersion) {
+  const added = version === undefined ? '' : html` data-added="${version}"`
+  const runtime =
+    row.section === 'required' && runtimeVersion !== undefined && runtimeVersion !== version
+      ? html` data-runtime="${runtimeVersion}"`
+      : ''
+  return html`data-browser="${browserId}"${added}${runtime}`
+}
+
 // On a polyfilled row, a floor browser that shipped the feature after its floor version (or never) needs apply().
-function supportCell(row, version, [browserId, floorVersion]) {
+function supportCell(row, version, [browserId, floorVersion], runtimeVersion) {
   const browser = browserName(browserId)
+  const extra = versionAttributes(row, version, browserId, runtimeVersion)
   if (row.section === 'polyfilled') {
     if (version === undefined) {
-      return html`<td data-supported="polyfilled" title="Not shipped in ${browser}; polyfilled by apply()">
+      return html`<td data-supported="polyfilled" title="Not shipped in ${browser}; polyfilled by apply()" ${extra}>
         <div>n/a *</div>
       </td>`
     }
@@ -290,21 +323,24 @@ function supportCell(row, version, [browserId, floorVersion]) {
       return html`<td
         data-supported="polyfilled"
         title="Polyfilled at ${browser} ${floorVersion}; native in ${version}+"
+        ${extra}
       >
         <div>${version}+ *</div>
       </td>`
     }
   } else if (version === undefined) {
-    return html`<td data-supported="unknown" title="Not shipped in ${browser}"><div>n/a</div></td>`
+    return html`<td data-supported="unknown" title="Not shipped in ${browser}" ${extra}><div>n/a</div></td>`
   }
-  return html`<td data-supported="true" title="Shipped in ${browser} ${version}"><div>${version}+</div></td>`
+  return html`<td data-supported="true" title="Shipped in ${browser} ${version}" ${extra}><div>${version}+</div></td>`
 }
 
 export function renderRow(row, floor) {
   const name = html`<code>${row.name}</code>`
   const label = row.href ? html`<a href="${row.href}">${name}</a>` : name
   const baseline = row.baselineLow ? html`<span class="baseline">Baseline ${row.baselineLow}</span>` : ''
-  const cells = row.support.map((version, index) => supportCell(row, version, floor[index]))
+  const cells = row.support.map((version, index) =>
+    supportCell(row, version, floor[index], row.runtimeSupport?.[index]),
+  )
   return String(
     html`<tr data-id="${row.id}" data-section="${row.section}" data-name="${row.name.toLowerCase()}">
       <th>${label}${baseline}</th>
@@ -390,7 +426,16 @@ function build() {
     colspan: String(floor.length + 2),
     sha: escapeHtml(commit),
     importmap,
-    columns: floor.map(column => html`<th>${heading(column)}</th>`).join('\n'),
+    columns: floor
+      .map(column => html`<th data-browser="${column.browser}" data-floor="${column.version}">${heading(column)}</th>`)
+      .join('\n'),
+    browserOptions: [
+      html`<option value="">This browser (live)</option>`,
+      ...floor.map(
+        ({browser, version}) =>
+          html`<option value="${browser}" data-floor="${version}">${browserName(browser)} (floor ${version}+)</option>`,
+      ),
+    ].join('\n'),
     sections: renderSections(data),
   })
   writeFileSync(join(site, 'index.html'), page)

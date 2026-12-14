@@ -260,6 +260,60 @@
         gap: 6px;
         color: #24292f;
       }
+      .browser-picker {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: #24292f;
+      }
+      .toolbar select,
+      .toolbar input[type='text'],
+      .toolbar button {
+        padding: 5px 8px;
+        border: 1px solid #d0d7de;
+        border-radius: 6px;
+        background: #fff;
+        color: #24292f;
+        font: inherit;
+        line-height: 20px;
+      }
+      .toolbar input[type='text'] {
+        width: 88px;
+      }
+      .toolbar button {
+        background: #f6f8fa;
+        cursor: pointer;
+      }
+      .toolbar [hidden] {
+        display: none;
+      }
+      th.sim-active {
+        color: #24292f;
+        border-bottom: 2px solid #0969da;
+      }
+      .simulating th.your-browser {
+        color: #6e7781;
+        border-bottom: 1px solid #afb8c133;
+      }
+      td[data-sim='true'] div {
+        background-color: #dafbe1;
+        color: #24292f;
+        font-weight: bold;
+      }
+      td[data-sim='polyfilled'] div {
+        background-color: #ddf4ff;
+        color: #24292f;
+        font-weight: bold;
+      }
+      td[data-sim='false'] div {
+        background-color: #cf222e;
+        color: white;
+        font-weight: bold;
+      }
+      td[data-sim='false'] div::after {
+        content: ' !';
+        white-space: pre;
+      }
       .filter-count {
         color: #57606a;
       }
@@ -293,6 +347,9 @@
       <nav class="section-nav" aria-label="Sections">Jump to: {{nav}}</nav>
       <div class="toolbar">
         <input type="search" id="filter" placeholder="Filter features (e.g. withResolvers, Set)..." aria-label="Filter features" />
+        <label class="browser-picker"><span>Check browser</span> <select id="browser-select" aria-label="Browser">{{browserOptions}}</select></label>
+        <input type="text" id="browser-version" inputmode="decimal" placeholder="Version" aria-label="Browser version" hidden />
+        <button type="button" id="browser-reset" hidden>Reset</button>
         <label class="toggle"><input type="checkbox" id="only-gaps" /> Only missing or polyfilled</label>
         <span id="filter-count" class="filter-count"></span>
       </div>
@@ -359,13 +416,43 @@
 
       const filterInput = document.getElementById('filter')
       const onlyGaps = document.getElementById('only-gaps')
+      const browserSelect = document.getElementById('browser-select')
+      const versionInput = document.getElementById('browser-version')
+      const resetButton = document.getElementById('browser-reset')
+      const verdictEl = document.getElementById('verdict')
+      const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's')
+      const compareVersion = (a, b) => {
+        const left = a.split('.').map(Number)
+        const right = b.split('.').map(Number)
+        for (let i = 0; i < Math.max(left.length, right.length); i++) {
+          const difference = (left[i] || 0) - (right[i] || 0)
+          if (difference) return difference
+        }
+        return 0
+      }
+
+      // The verdict for this browser (set by the module script) and, while a browser lookup is active, for the lookup.
+      let liveVerdict = null
+      let simVerdict = null
+      // The selected browser, once it has a valid version; applyFilter then reads its simulated cells.
+      let simBrowser = ''
+      function renderVerdict() {
+        const current = simVerdict || liveVerdict || {state: '', text: 'Checking this browser…', counts: ''}
+        if (current.state) verdictEl.setAttribute('data-state', current.state)
+        else verdictEl.removeAttribute('data-state')
+        verdictEl.querySelector('.verdict-text').textContent = current.text
+        verdictEl.querySelector('.verdict-counts').textContent = current.counts
+      }
+
       function applyFilter() {
         const query = filterInput.value.trim().toLowerCase()
         const rows = document.querySelectorAll('tr[data-id]')
         const visible = new Set()
         let shown = 0
         for (const row of rows) {
-          const state = row.querySelector('td:first-of-type').getAttribute('data-supported')
+          const state = simBrowser
+            ? row.querySelector('td[data-browser="' + simBrowser + '"]').getAttribute('data-sim')
+            : row.querySelector('td:first-of-type').getAttribute('data-supported')
           const matches =
             (!query || row.getAttribute('data-name').includes(query) || row.getAttribute('data-id').toLowerCase().includes(query)) &&
             (!onlyGaps.checked || state === 'false' || state === 'polyfilled')
@@ -382,8 +469,127 @@
         document.getElementById('filter-count').textContent =
           query || onlyGaps.checked ? 'Showing ' + shown + ' of ' + rows.length : ''
       }
-      filterInput.addEventListener('input', applyFilter)
-      onlyGaps.addEventListener('change', applyFilter)
+
+      function syncUrl() {
+        const params = new URLSearchParams()
+        if (browserSelect.value) params.set('browser', browserSelect.value)
+        if (browserSelect.value && versionInput.value.trim()) params.set('version', versionInput.value.trim())
+        if (filterInput.value.trim()) params.set('q', filterInput.value.trim())
+        if (onlyGaps.checked) params.set('gaps', '1')
+        const search = params.toString()
+        history.replaceState(null, '', location.pathname + (search ? '?' + search : '') + location.hash)
+      }
+
+      function clearSimulation() {
+        for (const el of document.querySelectorAll('[data-sim]')) el.removeAttribute('data-sim')
+        for (const el of document.querySelectorAll('.sim-active')) el.classList.remove('sim-active')
+        document.querySelector('table').classList.remove('simulating')
+        simBrowser = ''
+        simVerdict = null
+      }
+
+      function simulate() {
+        const browserId = browserSelect.value
+        clearSimulation()
+        if (!browserId) {
+          renderVerdict()
+          return
+        }
+        const option = browserSelect.selectedOptions[0]
+        const floorVer = option.dataset.floor
+        const browserLabel = option.textContent.replace(/ \(floor .*$/, '')
+        document.querySelector('table').classList.add('simulating')
+        document.querySelector('thead th[data-browser="' + browserId + '"]').classList.add('sim-active')
+
+        const simVersion = versionInput.value.trim()
+        if (!/^\d+(?:\.\d+)*$/.test(simVersion)) {
+          simVerdict = {state: '', text: 'Enter a version number for ' + browserLabel + ', e.g. ' + floorVer + '.', counts: ''}
+          renderVerdict()
+          return
+        }
+
+        let native = 0
+        let polyfilled = 0
+        let missing = 0
+        let simBaseSupport = true
+        for (const row of document.querySelectorAll('tr[data-id]')) {
+          const cell = row.querySelector('td[data-browser="' + browserId + '"]')
+          const section = row.dataset.section
+          const added = cell.dataset.added
+          const runtime = cell.dataset.runtime || added
+          let simState = 'false'
+          if (added && compareVersion(simVersion, added) >= 0) simState = 'true'
+          else if (section === 'polyfilled') simState = 'polyfilled'
+          cell.setAttribute('data-sim', simState)
+          if (section === 'required' && !(runtime && compareVersion(simVersion, runtime) >= 0)) simBaseSupport = false
+          if (simState === 'true') native++
+          else if (simState === 'polyfilled') polyfilled++
+          else missing++
+        }
+
+        const name = browserLabel + ' ' + simVersion
+        const floorNote = compareVersion(simVersion, floorVer) >= 0 ? 'floor ' + floorVer + '+' : 'below floor ' + floorVer + '+'
+        let state = 'unsupported'
+        let text = name + ' passes baseSupport (' + floorNote + ') but is missing ' + plural(missing, 'feature') + '.'
+        if (!simBaseSupport) {
+          text = name + ' fails baseSupport (' + floorNote + ') and is missing ' + plural(missing, 'feature') + '.'
+        } else if (missing === 0 && polyfilled === 0) {
+          state = 'ok'
+          text = name + ' is supported natively (' + floorNote + ').'
+        } else if (missing === 0) {
+          state = 'polyfilled'
+          text = name + ' passes baseSupport and needs ' + plural(polyfilled, 'polyfill') + ' via apply() (' + floorNote + ').'
+        }
+        simBrowser = browserId
+        simVerdict = {state, text, counts: native + ' native · ' + polyfilled + ' polyfilled · ' + missing + ' missing'}
+        renderVerdict()
+      }
+
+      function refresh() {
+        simulate()
+        applyFilter()
+        syncUrl()
+      }
+
+      function resetLookup() {
+        browserSelect.value = ''
+        versionInput.value = ''
+        versionInput.hidden = true
+        resetButton.hidden = true
+        refresh()
+      }
+
+      function selectBrowser(initialVersion) {
+        const option = browserSelect.selectedOptions[0]
+        if (!option.value) return resetLookup()
+        versionInput.hidden = false
+        resetButton.hidden = false
+        versionInput.value = initialVersion || option.dataset.floor
+        refresh()
+      }
+
+      filterInput.addEventListener('input', () => {
+        applyFilter()
+        syncUrl()
+      })
+      onlyGaps.addEventListener('change', () => {
+        applyFilter()
+        syncUrl()
+      })
+      browserSelect.addEventListener('change', () => selectBrowser())
+      versionInput.addEventListener('input', refresh)
+      resetButton.addEventListener('click', resetLookup)
+
+      const params = new URLSearchParams(location.search)
+      filterInput.value = params.get('q') || ''
+      onlyGaps.checked = params.get('gaps') === '1'
+      const wanted = Array.from(browserSelect.options).find(option => option.value && option.value === params.get('browser'))
+      if (wanted) {
+        browserSelect.value = wanted.value
+        selectBrowser(params.get('version'))
+      } else {
+        applyFilter()
+      }
       // The module script awaits this before summarizing, and the filter re-runs once every cell has settled.
       window.__docsChecksReady = Promise.all(checks).then(applyFilter)
     </script>
@@ -410,7 +616,6 @@
       const count = state => document.querySelectorAll('tr[data-id] > td:first-of-type[data-supported="' + state + '"]').length
       const [native, polyfilled, missing, unknown] = ['true', 'polyfilled', 'false', 'unknown'].map(count)
       const name = browser + ' ' + version
-      const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's')
       let state = 'unsupported'
       let text = name + ' is missing ' + plural(missing, 'feature') + ' (baseSupport: ' + (support.baseSupport ? 'pass' : 'fail') + ').'
       if (support.isSupported() && missing === 0) {
@@ -420,11 +625,12 @@
         state = 'polyfilled'
         text = name + ' passes baseSupport and needs ' + plural(polyfilled, 'polyfill') + ' via apply().'
       }
-      const verdict = document.getElementById('verdict')
-      verdict.setAttribute('data-state', state)
-      verdict.querySelector('.verdict-text').textContent = text
-      verdict.querySelector('.verdict-counts').textContent =
-        native + ' native · ' + polyfilled + ' polyfilled · ' + missing + ' missing · ' + unknown + ' undetectable'
+      liveVerdict = {
+        state,
+        text,
+        counts: native + ' native · ' + polyfilled + ' polyfilled · ' + missing + ' missing · ' + unknown + ' undetectable',
+      }
+      renderVerdict()
     </script>
   </body>
 </html>

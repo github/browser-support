@@ -49,6 +49,40 @@ test('every polyfill and every native check has a row in its section', () => {
   )
 })
 
+test('floor cells carry their browser and the version that shipped, omitted for n/a', () => {
+  const rendered = renderRow(
+    {
+      section: 'assumed',
+      id: 'x',
+      name: 'x',
+      baselineLow: null,
+      check: null,
+      support: ['26.2', undefined],
+    },
+    [
+      ['safari', '17.5'],
+      ['firefox', '125'],
+    ],
+  )
+  assert.match(rendered, /data-supported="true"[^>]*data-browser="safari" data-added="26\.2"/)
+  assert.match(rendered, /data-supported="unknown"[^>]*data-browser="firefox">/)
+})
+
+test('AbortSignal.timeout records the partial Chrome implementation as data-runtime', () => {
+  const row = rows.find(({id}) => id === 'api.AbortSignal.timeout_static')
+  const chrome = floor.findIndex(([browser]) => browser === 'chrome')
+  assert.ok(chrome >= 0)
+  const cell = renderRow(row, floor).match(/<td[^>]*data-browser="chrome"[^>]*>/)[0]
+  assert.match(cell, /data-added="124" data-runtime="103"/)
+})
+
+test('required rows carry runtimeSupport per floor browser, other rows do not', () => {
+  for (const row of rows) {
+    if (row.section === 'required') assert.equal(row.runtimeSupport.length, floor.length, row.id)
+    else assert.ok(!row.runtimeSupport, row.id)
+  }
+})
+
 test('an assumed feature covered by a required or polyfilled row is not listed again', () => {
   assert.equal(
     rows.some(({id}) => id === 'promise-try'),
