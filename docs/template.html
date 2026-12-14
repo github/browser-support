@@ -476,7 +476,7 @@
       filterInput.addEventListener('input', applyFilter)
       onlyGaps.addEventListener('change', applyFilter)
       applyFilter()
-      // The module script awaits this before summarizing, and the filter re-runs once every cell has settled.
+      // The module script waits on this before summarizing, and the filter re-runs once every cell has settled.
       window.__docsChecksReady = Promise.all(checks).then(applyFilter)
     </script>
     <script type="module">
@@ -496,25 +496,28 @@
         if (native) settle(el, 'true', '')
         else settle(el, 'polyfilled', '*')
       }
-      await window.__docsChecksReady
-      applyFilter()
+      // No top-level await: a module that uses it fails to parse in browsers below the floor (Chrome < 89, Safari < 15),
+      // which would leave every polyfill cell and the verdict on "Checking this browser…".
+      window.__docsChecksReady.then(() => {
+        applyFilter()
 
-      const count = state => document.querySelectorAll('tr[data-id] > td:first-of-type[data-supported="' + state + '"]').length
-      const [native, polyfilled, missing, unknown] = ['true', 'polyfilled', 'false', 'unknown'].map(count)
-      const name = browser + ' ' + version
-      let state = 'unsupported'
-      let text = name + ' is missing ' + plural(missing, 'feature') + ' (baseSupport: ' + (support.baseSupport ? 'pass' : 'fail') + ').'
-      if (support.isSupported() && missing === 0) {
-        state = 'ok'
-        text = name + ' is supported natively.'
-      } else if (support.baseSupport && missing === 0 && polyfilled > 0) {
-        state = 'polyfilled'
-        text = name + ' passes baseSupport and needs ' + plural(polyfilled, 'polyfill') + ' via apply().'
-      }
-      renderVerdict({
-        state,
-        text,
-        counts: native + ' native · ' + polyfilled + ' polyfilled · ' + missing + ' missing · ' + unknown + ' undetectable',
+        const count = state => document.querySelectorAll('tr[data-id] > td:first-of-type[data-supported="' + state + '"]').length
+        const [native, polyfilled, missing, unknown] = ['true', 'polyfilled', 'false', 'unknown'].map(count)
+        const name = browser + ' ' + version
+        let state = 'unsupported'
+        let text = name + ' is missing ' + plural(missing, 'feature') + ' (baseSupport: ' + (support.baseSupport ? 'pass' : 'fail') + ').'
+        if (support.isSupported() && missing === 0) {
+          state = 'ok'
+          text = name + ' is supported natively.'
+        } else if (support.baseSupport && missing === 0 && polyfilled > 0) {
+          state = 'polyfilled'
+          text = name + ' passes baseSupport and needs ' + plural(polyfilled, 'polyfill') + ' via apply().'
+        }
+        renderVerdict({
+          state,
+          text,
+          counts: native + ' native · ' + polyfilled + ' polyfilled · ' + missing + ' missing · ' + unknown + ' undetectable',
+        })
       })
     </script>
   </body>

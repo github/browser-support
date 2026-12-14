@@ -275,17 +275,32 @@ export function collectRows() {
   assumed.sort((a, b) => b.baselineLow.localeCompare(a.baselineLow) || a.id.localeCompare(b.id))
   rows.push(...assumed)
 
-  // The highest version among the entries that have one, with every name that shares it.
-  const highest = entries => {
-    const shipped = entries.filter(({version}) => version !== undefined)
-    const version = shipped
-      .map(entry => entry.version)
-      .sort(compareVersion)
-      .at(-1)
-    return {version, features: shipped.filter(entry => entry.version === version).map(({name}) => name)}
-  }
-  const polyfilled = rows.filter(({section}) => section === 'polyfilled')
-  const minimums = floor.map(([browser, target], index) => {
+  const minimums = computeMinimums(
+    floor,
+    runtimes,
+    rows.filter(({section}) => section === 'polyfilled'),
+  )
+
+  return {floor, date: baseline.date, cutoff: baseline.cutoff, rows, minimums, errors}
+}
+
+// The highest version among the entries that have one, with every name that shares it.
+const highest = entries => {
+  const shipped = entries.filter(({version}) => version !== undefined)
+  const version = shipped
+    .map(entry => entry.version)
+    .sort(compareVersion)
+    .at(-1)
+  return {version, features: shipped.filter(entry => entry.version === version).map(({name}) => name)}
+}
+
+/**
+ * @param {Array<[string, string]>} floor
+ * @param {Array<{name: string, versions: Array<string | undefined>}>} runtimes `required` features, with the version at which each passes per floor browser
+ * @param {Array<{name: string, support: Array<string | undefined>}>} polyfilled
+ */
+export function computeMinimums(floor, runtimes, polyfilled) {
+  return floor.map(([browser, target], index) => {
     const natives = polyfilled.map(row => ({name: row.name, version: row.support[index]}))
     return {
       browser,
@@ -299,8 +314,6 @@ export function collectRows() {
       },
     }
   })
-
-  return {floor, date: baseline.date, cutoff: baseline.cutoff, rows, minimums, errors}
 }
 
 export const escapeHtml = value =>
@@ -442,12 +455,12 @@ const fill = (template, values) =>
 // lib/*.js import their npm dependencies by bare specifier, which a browser can't resolve. Copy each one into
 // _site/vendor and rewrite the import to a relative path. An import map would do the same, but browsers below the
 // floor (Safari < 16.4, Firefox < 108) ignore it and the module would fail to load.
-export function vendorImports(site) {
+export function vendorImports(site, resolve = specifier => fileURLToPath(import.meta.resolve(specifier))) {
   const bare = /\bfrom (['"])([^./'"][^'"]*)\1/g
   for (const file of readdirSync(join(site, 'lib')).filter(name => name.endsWith('.js'))) {
     const path = join(site, 'lib', file)
     const rewritten = readFileSync(path, 'utf8').replace(bare, (_, quote, specifier) => {
-      const source = fileURLToPath(import.meta.resolve(specifier))
+      const source = resolve(specifier)
       if (new RegExp(bare.source).test(readFileSync(source, 'utf8'))) {
         throw new Error(`${specifier} imports another package; vendor it too`)
       }

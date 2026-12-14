@@ -3,7 +3,8 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
-import {collectRows, escapeHtml, renderMinimums, renderRow, vendorImports} from './build-docs.js'
+import {collectRows, computeMinimums, escapeHtml, renderMinimums, renderRow, vendorImports} from './build-docs.js'
+import {analyzeFeatures} from './analyze-features.js'
 
 const manifest = JSON.parse(readFileSync(new URL('./features.json', import.meta.url), 'utf8'))
 const {rows, floor, minimums} = collectRows()
@@ -70,40 +71,85 @@ test('floor cells show the version that shipped, n/a when it never did', () => {
   assert.match(rendered, /data-supported="unknown"[^>]*>\s*<div>n\/a<\/div>/)
 })
 
-const minimum = browser => minimums.find(entry => entry.browser === browser)
+test('computeMinimums picks the highest version per browser and every feature that shares it', () => {
+  const synthetic = [
+    ['chrome', '125'],
+    ['safari', '17.5'],
+    ['firefox', '127'],
+    ['and_chr', '140'],
+    ['and_ff', '140'],
+  ]
+  const runtimes = [
+    {name: 'A', versions: ['120', '17.0', '127', '140', '140']},
+    {name: 'B', versions: ['124', '17.5', '120', '139', '140']},
+    {name: 'C', versions: ['124', '16.4', undefined, '140', '138']},
+  ]
+  const polyfilled = [
+    {name: 'requestIdleCallback', support: ['47', undefined, '55', '47', '55']},
+    {name: 'URL.parse()', support: ['126', '18.2', '126', '126', '126']},
+    {name: 'bytes()', support: ['144', '26.2', '133', '144', '133']},
+  ]
+  const [chrome, safari, firefox, andChr, andFf] = computeMinimums(synthetic, runtimes, polyfilled)
 
-test('minimums has one entry per floor browser, in order', () => {
+  // A gate below the target, with a tie that names both features.
+  assert.deepEqual(chrome, {
+    browser: 'chrome',
+    name: 'Chrome',
+    target: '125',
+    latestOnly: false,
+    gate: {version: '124', features: ['B', 'C']},
+    nativeAll: {version: '144', features: ['bytes()'], missing: []},
+  })
+  // One polyfill never shipped: it is reported as missing and the version tracks the rest.
+  assert.deepEqual(safari.gate, {version: '17.5', features: ['B']})
+  assert.deepEqual(safari.nativeAll, {version: '26.2', features: ['bytes()'], missing: ['requestIdleCallback']})
+  // A feature that never shipped does not count toward the gate.
+  assert.deepEqual(firefox.gate, {version: '127', features: ['A']})
+  assert.deepEqual(firefox.nativeAll, {version: '133', features: ['bytes()'], missing: []})
+  assert.equal(andChr.latestOnly, true)
+  assert.equal(andFf.latestOnly, true)
+  assert.deepEqual(andChr.gate, {version: '140', features: ['A', 'C']})
+  assert.deepEqual(andFf.gate, {version: '140', features: ['A', 'B']})
+})
+
+test('computeMinimums leaves versions undefined when nothing shipped', () => {
+  const [entry] = computeMinimums(
+    [['chrome', '125']],
+    [{name: 'A', versions: [undefined]}],
+    [{name: 'p', support: [undefined]}],
+  )
+  assert.deepEqual(entry.gate, {version: undefined, features: []})
+  assert.deepEqual(entry.nativeAll, {version: undefined, features: [], missing: ['p']})
+})
+
+test('minimums has one entry per floor browser, in order, aimed at its floor version', () => {
   assert.deepEqual(
-    minimums.map(({browser, target}) => [browser, target]),
-    floor,
+    minimums.map(({browser}) => browser),
+    floor.map(([browser]) => browser),
+  )
+  assert.deepEqual(
+    minimums.map(({target}) => target),
+    floor.map(([, version]) => version),
   )
 })
 
-test('chrome gates on ShadowRoot.prototype.clonable, not on AbortSignal.timeout, which Chrome 103 half-ships', () => {
-  const {target, gate, nativeAll} = minimum('chrome')
-  assert.equal(target, '125')
-  assert.equal(gate.version, '124')
-  assert.ok(gate.features.includes('ShadowRoot.prototype.clonable'))
-  assert.ok(!gate.features.includes('AbortSignal.timeout'))
-  assert.equal(nativeAll.version, '144')
-  assert.deepEqual(nativeAll.missing, [])
+test("each browser's gate is the version baseSupport enforces, so a half-shipped feature never inflates it", () => {
+  const enforced = new Map(analyzeFeatures().baseSupportFloor.enforced)
+  for (const {browser, gate} of minimums) {
+    assert.equal(gate.version, enforced.get(browser), browser)
+    assert.ok(gate.features.length > 0, `${browser} has no gate feature`)
+  }
 })
 
-test('firefox gates on Set.prototype.union at its floor', () => {
-  const {target, gate, nativeAll} = minimum('firefox')
-  assert.equal(target, '127')
-  assert.equal(gate.version, '127')
-  assert.ok(gate.features.includes('Set.prototype.union'))
-  assert.equal(nativeAll.version, '144')
-})
-
-test('safari gates on CSSImportRule.prototype.supportsText and never shipped requestIdleCallback', () => {
-  const {target, gate, nativeAll} = minimum('safari')
-  assert.equal(target, '17.5')
-  assert.equal(gate.version, '17.5')
-  assert.ok(gate.features.includes('CSSImportRule.prototype.supportsText'))
-  assert.deepEqual(nativeAll.missing, ['requestIdleCallback'])
-  assert.equal(nativeAll.version, '26.2')
+test('nativeAll.missing lists exactly the polyfilled rows a browser never shipped', () => {
+  const polyfilled = rows.filter(({section}) => section === 'polyfilled')
+  for (const [index, {browser, nativeAll}] of minimums.entries()) {
+    assert.deepEqual(
+      nativeAll.missing,
+      polyfilled.filter(({support}) => support[index] === undefined).map(({name}) => name),
+      browser,
+    )
+  }
 })
 
 test('renderMinimums summarizes each browser, flags latest-only ones and escapes text', () => {
@@ -250,23 +296,44 @@ test('live cells carry a sr-only status label and hide their symbol from screen 
 test('vendorImports rewrites bare imports to relative paths and the page has no import map', () => {
   const site = mkdtempSync(join(tmpdir(), 'build-docs-'))
   try {
+    mkdirSync(join(site, 'fake-pkg'))
+    const fixture = join(site, 'fake-pkg', 'fn.js')
+    writeFileSync(fixture, 'export const ok = true\n')
+    const resolve = specifier => {
+      assert.equal(specifier, 'fake-pkg/fn')
+      return fixture
+    }
     mkdirSync(join(site, 'lib'))
     writeFileSync(
       join(site, 'lib', 'index.js'),
-      `import * as a from './a.js'\nimport * as b from 'invokers-polyfill/fn'\nimport * as c from "invokers-polyfill/fn"\n`,
+      `import * as a from './a.js'\nimport * as b from 'fake-pkg/fn'\nimport * as c from "fake-pkg/fn"\n`,
     )
-    vendorImports(site)
+    vendorImports(site, resolve)
     const rewritten = readFileSync(join(site, 'lib', 'index.js'), 'utf8')
     assert.equal(
       rewritten,
-      `import * as a from './a.js'\nimport * as b from '../vendor/invokers-polyfill/fn.js'\nimport * as c from "../vendor/invokers-polyfill/fn.js"\n`,
+      `import * as a from './a.js'\nimport * as b from '../vendor/fake-pkg/fn.js'\nimport * as c from "../vendor/fake-pkg/fn.js"\n`,
     )
     assert.doesNotMatch(rewritten, /from ['"][^./'"]/)
-    assert.ok(readFileSync(join(site, 'vendor', 'invokers-polyfill', 'fn.js'), 'utf8').length > 0)
+    assert.equal(readFileSync(join(site, 'vendor', 'fake-pkg', 'fn.js'), 'utf8'), 'export const ok = true\n')
   } finally {
     rmSync(site, {recursive: true, force: true})
   }
   assert.doesNotMatch(readFileSync(new URL('../docs/template.html', import.meta.url), 'utf8'), /importmap/)
+})
+
+test('vendorImports rejects a vendored file that imports another bare specifier', () => {
+  const site = mkdtempSync(join(tmpdir(), 'build-docs-'))
+  try {
+    mkdirSync(join(site, 'fake-pkg'))
+    const fixture = join(site, 'fake-pkg', 'fn.js')
+    writeFileSync(fixture, `import * as other from 'other-pkg'\nexport {other}\n`)
+    mkdirSync(join(site, 'lib'))
+    writeFileSync(join(site, 'lib', 'index.js'), `import * as b from 'fake-pkg/fn'\n`)
+    assert.throws(() => vendorImports(site, () => fixture), /fake-pkg\/fn imports another package; vendor it too/)
+  } finally {
+    rmSync(site, {recursive: true, force: true})
+  }
 })
 
 test('interpolated names and checks are escaped', () => {
