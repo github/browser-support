@@ -1,0 +1,309 @@
+// Builds the documentation site into _site/ from the same data `npm run check:features` uses.
+// Run `npm run build` first: the page's live column imports the built lib/ copied to _site/lib/, so it tests the
+// code it documents. Rows come from collectRows(), never from hand-written HTML.
+//
+// A row is {section, id, name, href, baselineLow, check, support}:
+//   section      'required' (a `native` entry of scripts/features.json, checked by isSupported()),
+//                'polyfilled' (a `polyfill` entry, provided by apply()) or
+//                'assumed' (Baseline Widely Available on the analysis date, not covered by the other two).
+//   check        how the page detects the feature in the visitor's browser: {kind: 'polyfill', key},
+//                {kind: 'expr', code} or null when it can't be detected.
+//   support      per floor browser (same order as `floor`), the version that shipped the feature, or undefined.
+import {execFileSync} from 'node:child_process'
+import {cpSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {dirname, join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {features as webFeatures} from 'web-features'
+import {BCD_BROWSERS, addedAt, analyzeFeatures, isWidelyAvailable, lookup} from './analyze-features.js'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+
+const BROWSER_NAMES = {
+  chrome: 'Chrome',
+  and_chr: 'Chrome Android',
+  edge: 'Edge',
+  firefox: 'Firefox',
+  and_ff: 'Firefox Android',
+  safari: 'Safari',
+  ios_saf: 'Safari on iOS',
+  opera: 'Opera',
+  op_mob: 'Opera Android',
+  samsung: 'Samsung Internet',
+  android: 'Android WebView',
+}
+
+const SECTIONS = [
+  {
+    id: 'required',
+    title: 'Required by isSupported()',
+    text: 'isSupported() returns false in a browser that lacks any of these. Every browser at or above the floor has them natively, so the library does not polyfill them.',
+  },
+  {
+    id: 'polyfilled',
+    title: 'Polyfilled by apply()',
+    text: 'apply() installs these in a browser that lacks them. isSupported() also checks each one, so it returns false until apply() has run.',
+  },
+  {
+    id: 'assumed',
+    title: 'Assumed by the support target',
+    text: 'The target guarantees these Baseline Widely Available features, but isSupported() does not check them at runtime. A browser below the floor can pass isSupported() and still lack one of them. Newest first.',
+  },
+]
+
+// Syntax can't be derived from a compat key. Optional chaining and named capture groups have no web-features id of
+// their own (they sit inside `object-object` and `regexp`), so they have no entry here.
+const SYNTAX = {
+  exponentiation: '1 ** 1',
+  destructuring: 'var {a, ...rest} = { ...{ b: 2 }, a: 1 }; rest.b + a === 3',
+  spread: 'var {a, ...rest} = { ...{ b: 2 }, a: 1 }; rest.b + a === 3',
+  'async-generators':
+    '(async function(){async function*iter(){ yield 1 }let c=0;for await(const i of iter()) { c+= i};return c===1})()',
+  'async-iterators':
+    '(async function(){async function*iter(){ yield 1 }let c=0;for await(const i of iter()) { c+= i};return c===1})()',
+  'optional-catch-binding': 'try{}catch{};true',
+  'nullish-coalescing': 'window.foo ?? true',
+  'logical-assignments': 'let x; x ??= 1',
+  'class-syntax':
+    'class A{a=true;#b=true;static c;static{this.c=true};get b(){return this.#b}};new A().a && new A().b && A.c',
+}
+
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/
+
+// Keys a window can't test: instance properties (a prototype lookup can't see them) and interfaces that only
+// exist in a service worker or behind a WebGL extension.
+const UNTESTABLE = [
+  'javascript.builtins.Error.cause',
+  'api.Document.location',
+  'api.PushEvent',
+  'api.WebGLVertexArrayObjectOES',
+]
+
+// Mechanical detection from a browser-compat-data key; undefined when a window can't test it reliably. Skipped:
+// - ECMAScript intrinsics that are not globals (AsyncFunction, Generator, TypedArray...), found by their absence from
+//   Node's global object;
+// - owners that are not window globals (WebGL extensions, `*GlobalScope`);
+// - sub-feature names such as `permission_push` or `x_event`, which are not properties.
+function deriveCode(key) {
+  if (UNTESTABLE.some(skipped => key === skipped || key.startsWith(`${skipped}.`))) return
+  const [area, ...rest] = key.split('.')
+  if (area === 'javascript' && rest[0] === 'builtins') {
+    const [, owner, member, ...deeper] = rest
+    if (!IDENTIFIER.test(owner) || !(owner in global) || deeper.length) return
+    if (member === undefined) return `typeof ${owner} !== 'undefined'`
+    if (member === owner || !IDENTIFIER.test(member)) return
+    return `'${member}' in ${owner} || (${owner}.prototype != null && '${member}' in ${owner}.prototype)`
+  }
+  if (area === 'api') {
+    const [owner, member, ...deeper] = rest
+    if (!IDENTIFIER.test(owner) || /_|GlobalScope$/.test(owner) || deeper.length) return
+    if (member === undefined) return `typeof ${owner} !== 'undefined'`
+    const isStatic = member.endsWith('_static')
+    const name = isStatic ? member.slice(0, -'_static'.length) : member
+    if (name === owner || !IDENTIFIER.test(name) || name.includes('_')) return
+    if (isStatic) return `'${name}' in ${owner}`
+    // Window is [Global], so its members live on the window itself, not on Window.prototype.
+    return owner === 'Window' ? `'${name}' in window` : `'${name}' in ${owner}.prototype`
+  }
+}
+
+function deriveCheck(keys) {
+  for (const key of keys) {
+    const code = deriveCode(key)
+    if (code) return {kind: 'expr', code}
+  }
+  return null
+}
+
+const mdnUrl = keys => keys.map(lookup).find(compat => compat?.mdn_url)?.mdn_url
+
+/**
+ * @returns {{
+ *   floor: Array<[string, string]>,
+ *   date: string,
+ *   cutoff: string,
+ *   rows: Array<{section: string, id: string, name: string, href?: string, baselineLow: string | null, check: object | null, support: Array<string | undefined>}>,
+ *   errors: string[],
+ * }}
+ */
+export function collectRows() {
+  const {floor: resolved, polyfills, native, baseline, errors} = analyzeFeatures()
+  if (!resolved.length) throw new Error('The browserslist target resolved to an empty browser floor')
+  // Desktop browsers first, in the order of BROWSER_NAMES; `order` reorders analyzeFeatures' `added` pairs to match.
+  const rank = index => Object.keys(BROWSER_NAMES).indexOf(resolved[index][0])
+  const order = resolved.map((_, index) => index).sort((a, b) => rank(a) - rank(b))
+  const floor = order.map(index => resolved[index])
+  const cutoff = new Date(baseline.cutoff)
+  const covered = new Set()
+  const rows = []
+
+  const addManifestRow = (section, id, check, {feature, added}) => {
+    for (const key of feature.bcd) covered.add(key)
+    rows.push({
+      section,
+      id,
+      name: feature.name,
+      href: mdnUrl(feature.bcd),
+      baselineLow: null,
+      check,
+      support: order.map(index => added[index][1]),
+    })
+  }
+  for (const entry of native) {
+    const {global, bcd} = entry.feature
+    const check = global ? {kind: 'expr', code: `'${global[1]}' in ${global[0]}`} : deriveCheck(bcd)
+    addManifestRow('required', bcd[0], check, entry)
+  }
+  for (const entry of polyfills) {
+    const {polyfill} = entry.feature
+    addManifestRow('polyfilled', polyfill, {kind: 'polyfill', key: polyfill}, entry)
+  }
+
+  const assumed = []
+  for (const [id, feature] of Object.entries(webFeatures)) {
+    if (feature.kind !== 'feature' || !isWidelyAvailable(feature.status, cutoff)) continue
+    const keys = Object.entries(feature.status.by_compat_key ?? {})
+      .filter(([key, status]) => /^(api|javascript)\./.test(key) && isWidelyAvailable(status, cutoff))
+      .map(([key]) => key)
+    if (!keys.length || keys.every(key => covered.has(key))) continue
+    const compats = keys.map(lookup).filter(Boolean)
+    const code = SYNTAX[id]
+    assumed.push({
+      section: 'assumed',
+      id,
+      name: feature.name,
+      href: mdnUrl(keys) ?? feature.spec?.[0],
+      baselineLow: feature.status.baseline_low_date.replace('≤', ''),
+      check: code ? {kind: 'expr', code} : deriveCheck(keys),
+      support: floor.map(([browser, version]) => {
+        const browserId = BCD_BROWSERS[browser]
+        // A key a browser removed or never shipped would otherwise hide when the rest of the feature arrived.
+        const shipped = compats.filter(compat => addedAt([compat], browserId, version) !== undefined)
+        return shipped.length ? addedAt(shipped, browserId, version) : undefined
+      }),
+    })
+  }
+  assumed.sort((a, b) => b.baselineLow.localeCompare(a.baselineLow) || a.id.localeCompare(b.id))
+  rows.push(...assumed)
+
+  return {floor, date: baseline.date, cutoff: baseline.cutoff, rows, errors}
+}
+
+export const escapeHtml = value =>
+  String(value).replace(
+    /[&<>"']/g,
+    char => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[char],
+  )
+
+// Interpolations are escaped unless they are the output of another html`` call, so markup can't pick up raw text.
+class Markup {
+  constructor(value) {
+    this.value = value
+  }
+  toString() {
+    return this.value
+  }
+}
+const part = value =>
+  value instanceof Markup ? value.value : Array.isArray(value) ? value.map(part).join('') : escapeHtml(value)
+const html = (strings, ...values) => new Markup(strings.reduce((out, text, i) => out + part(values[i - 1]) + text))
+
+const browserName = browser => BROWSER_NAMES[browser] ?? browser
+
+function liveCell(check) {
+  if (!check) return html`<td data-supported="unknown" title="Cannot be detected at runtime"><div>?</div></td>`
+  if (check.kind === 'polyfill') return html`<td data-polyfill="${check.key}"><div>…</div></td>`
+  return html`<td data-code="${check.code}"><div>…</div></td>`
+}
+
+export function renderRow(row, floor) {
+  const name = html`<code>${row.name}</code>`
+  const label = row.href ? html`<a href="${row.href}">${name}</a>` : name
+  const title = row.baselineLow ? `Baseline low ${row.baselineLow}` : ''
+  const cells = row.support.map((version, index) => {
+    const browser = browserName(floor[index][0])
+    if (version === undefined) {
+      return html`<td data-supported="unknown" title="Not shipped in ${browser}"><div>n/a</div></td>`
+    }
+    return html`<td data-supported="true" title="Shipped in ${browser} ${version}"><div>${version}+</div></td>`
+  })
+  return String(
+    html`<tr data-id="${row.id}">
+      <th title="${title}">${label}</th>
+      ${liveCell(row.check)}${cells}
+    </tr>`,
+  )
+}
+
+function renderSections({rows, floor}) {
+  return SECTIONS.map(({id, title, text}) => {
+    const heading = html`<tr>
+      <th colspan="${floor.length + 2}">
+        <h2>${title}</h2>
+        <p>${text}</p>
+      </th>
+    </tr>`
+    return [heading, ...rows.filter(row => row.section === id).map(row => renderRow(row, floor))].join('\n')
+  }).join('\n')
+}
+
+const fill = (template, values) =>
+  template.replace(/\{\{(\w+)\}\}/g, (_, name) => {
+    if (!(name in values)) throw new Error(`docs/template.html has an unknown placeholder {{${name}}}`)
+    return values[name]
+  })
+
+// lib/index.js imports its npm dependencies by bare specifier, which a browser can't resolve. Copy each one into
+// _site/vendor and map it, so the page runs the build as published.
+function vendorImports(site) {
+  const imports = {}
+  const bare = /\bfrom '([^./'][^']*)'/
+  for (const file of readdirSync(join(site, 'lib')).filter(name => name.endsWith('.js'))) {
+    for (const [, specifier] of readFileSync(join(site, 'lib', file), 'utf8').matchAll(new RegExp(bare, 'g'))) {
+      if (imports[specifier]) continue
+      const source = fileURLToPath(import.meta.resolve(specifier))
+      if (bare.test(readFileSync(source, 'utf8'))) throw new Error(`${specifier} imports another package; map it too`)
+      const target = `vendor/${specifier}.js`
+      mkdirSync(dirname(join(site, target)), {recursive: true})
+      copyFileSync(source, join(site, target))
+      imports[specifier] = `./${target}`
+    }
+  }
+  return imports
+}
+
+function sha() {
+  return process.env.GITHUB_SHA ?? execFileSync('git', ['rev-parse', 'HEAD'], {cwd: root, encoding: 'utf8'}).trim()
+}
+
+function build() {
+  const lib = join(root, 'lib')
+  if (!existsSync(join(lib, 'index.js'))) throw new Error('lib/ is missing; run `npm run build` first')
+  const site = join(root, '_site')
+  const data = collectRows()
+  const commit = sha()
+  for (const error of data.errors) console.warn(`warning: ${error}`)
+
+  rmSync(site, {recursive: true, force: true})
+  mkdirSync(site)
+  cpSync(lib, join(site, 'lib'), {recursive: true})
+  copyFileSync(join(root, 'docs', 'favicon.ico'), join(site, 'favicon.ico'))
+  const importmap = JSON.stringify({imports: vendorImports(site)}).replaceAll('<', '\\u003c')
+
+  const heading = ({browser, version}) => `${browserName(browser)} ${version}+`
+  const floor = data.floor.map(([browser, version]) => ({browser, version}))
+  const template = readFileSync(join(root, 'docs', 'template.html'), 'utf8')
+  const page = fill(template, {
+    date: escapeHtml(data.date),
+    cutoff: escapeHtml(data.cutoff),
+    floor: escapeHtml(floor.map(heading).join(', ')),
+    sha: escapeHtml(commit),
+    importmap,
+    columns: floor.map(column => html`<th>${heading(column)}</th>`).join('\n'),
+    sections: renderSections(data),
+  })
+  writeFileSync(join(site, 'index.html'), page)
+  const counts = SECTIONS.map(({id}) => `${data.rows.filter(row => row.section === id).length} ${id}`)
+  console.log(`Wrote _site/index.html (${counts.join(', ')}) from ${commit.slice(0, 7)}`)
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) build()

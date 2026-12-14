@@ -1,0 +1,261 @@
+<!doctype html>
+<!-- Built by scripts/build-docs.js from docs/template.html. Rows are generated; do not edit them by hand. -->
+<html lang="en">
+  <head>
+    <title>GitHub Feature Support Table</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="shortcut icon" href="favicon.ico" type="image/x-icon" />
+    <style>
+      html {
+        font-family:
+          'Alliance No.1',
+          -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          Helvetica,
+          Arial,
+          sans-serif,
+          'Apple Color Emoji',
+          'Segoe UI Emoji',
+          'Segoe UI Symbol';
+        font-weight: 400;
+        line-height: 28px;
+      }
+      .container {
+        font-size: 14px;
+        line-height: 21px;
+        margin: 0 auto;
+        padding: 0 16px;
+        max-width: 1012px;
+      }
+      h1 {
+        font-size: 48px;
+        font-weight: 800;
+        font-feature-settings: 'ss02', 'ss01';
+        letter-spacing: -1.44px;
+        line-height: 52px;
+        margin-bottom: 16px;
+      }
+      p,
+      summary {
+        color: #627597;
+        font-size: 20px;
+      }
+      p.meta {
+        font-size: 14px;
+        line-height: 21px;
+        margin: 4px 0;
+      }
+      caption {
+        margin-bottom: 14px;
+        text-align: left;
+      }
+      caption p {
+        font-size: 14px;
+        line-height: 20px;
+        margin: 5px 0;
+        padding: 0;
+        display: flex;
+        align-items: center;
+      }
+      caption p span {
+        content: ' ';
+        display: inline-block;
+        text-align: center;
+        padding-top: 2px;
+        border-radius: 3px;
+        background: #dafbe1;
+        height: 18px;
+        width: 25px;
+        margin: 0 5px;
+      }
+      table {
+        border-collapse: collapse;
+      }
+      td,
+      th {
+        border: 0;
+        padding: 4px 16px;
+        border-radius: 4px;
+      }
+      th {
+        color: #57606a;
+        font-weight: 600;
+        border-bottom: 1px solid #afb8c133;
+        margin-bottom: 4px;
+      }
+      thead th {
+        background: #fff;
+        position: sticky;
+        top: 0;
+        z-index: 1;
+      }
+      #your-browser {
+        color: #24292f;
+        border-bottom: 2px solid #0969da;
+      }
+      th:first-child {
+        text-align: right;
+        height: 55px;
+      }
+      td {
+        text-align: center;
+      }
+      th:empty {
+        border: 0;
+      }
+      th[colspan] {
+        text-align: left;
+        border: 0;
+        padding-top: 32px;
+      }
+      th[colspan] h2 {
+        font-size: 20px;
+        font-weight: 600;
+        line-height: 28px;
+        color: #24292f;
+        margin: 0;
+      }
+      th[colspan] p {
+        font-size: 14px;
+        line-height: 21px;
+        font-weight: 400;
+        margin: 4px 0 0;
+      }
+      td div {
+        background-color: #eaeef2;
+        color: #24292f;
+        width: 75px;
+        border-radius: 6px;
+        height: 40px;
+        margin: auto;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+      }
+      td[data-supported='true'] div,
+      caption p span {
+        background-color: #dafbe1;
+        color: #24292f;
+        font-weight: bold;
+      }
+      td[data-supported='false'] div,
+      caption p span.unsupported {
+        background-color: #cf222e;
+        color: white;
+        font-weight: bold;
+      }
+      td[data-supported='polyfilled'] div,
+      caption p span.polyfilled {
+        background-color: #ddf4ff;
+        color: #24292f;
+        font-weight: bold;
+      }
+      td[data-supported='unknown'] div,
+      caption p span.unknown {
+        background-color: #eaeef2;
+        color: #24292f;
+        font-weight: bold;
+      }
+      a {
+        color: rgb(9, 105, 218);
+        text-decoration: none;
+        display: block;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        margin-top: 8px;
+        font-size: 14px;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>GitHub Feature Support Table</h1>
+      <p>
+        The table below lists the client-side features we rely on to provide the largest and most advanced development
+        platform in the world, and where each one comes from.
+      </p>
+      <p class="meta">
+        Support target: <code>baseline widely available</code> on <time>{{date}}</time>. Features count as widely
+        available when they reached Baseline on or before <time>{{cutoff}}</time>.
+      </p>
+      <p class="meta">Floor: {{floor}}.</p>
+      <p class="meta">Built from commit <code>{{sha}}</code>. The "This browser" column tests the library built from that commit.</p>
+      <table>
+        <caption>
+          <details open>
+            <summary>Key</summary>
+            <p><span></span>Available natively in this browser.</p>
+            <p><span class="unsupported">!</span>Not available in this browser.</p>
+            <p><span class="polyfilled">*</span>Not available natively in this browser, but polyfilled using this library.</p>
+            <p><span class="unknown">?</span>Cannot be detected at runtime.</p>
+          </details>
+        </caption>
+        <thead>
+          <tr>
+            <th></th>
+            <th id="your-browser">...</th>
+            {{columns}}
+          </tr>
+        </thead>
+        <tbody>
+          {{sections}}
+        </tbody>
+      </table>
+    </div>
+    <script type="importmap">
+      {{importmap}}
+    </script>
+    <script>
+      function getBrowser(useragent) {
+        if ('userAgentData' in navigator) {
+          const {brand, version} = Array.from(navigator.userAgentData.brands).pop()
+          return [brand, version]
+        }
+        const parts = useragent.split(' ')
+        let [name, version] = parts.pop().split('/')
+        if (name === 'Safari') {
+          version = parts.pop().split('/').pop()
+        }
+        return [name, version]
+      }
+      const [browser, version] = getBrowser(navigator.userAgent)
+      document.getElementById('your-browser').innerText = browser + ' ' + version
+
+      function settle(el, state, mark) {
+        el.setAttribute('data-supported', state)
+        el.querySelector('div').textContent = mark
+      }
+      // A direct eval inside a function keeps the snippets' `var` declarations out of the global scope.
+      const run = code => eval(code)
+      for (const el of document.querySelectorAll('[data-code]')) {
+        Promise.resolve()
+          .then(() => run(el.getAttribute('data-code')))
+          .then(Boolean, () => false)
+          .then(value => (value ? settle(el, 'true', '') : settle(el, 'false', '!')))
+      }
+    </script>
+    <script type="module">
+      import * as support from './lib/index.js'
+      for (const el of document.querySelectorAll('[data-polyfill]')) {
+        const polyfill = support.polyfills[el.getAttribute('data-polyfill')]
+        if (!polyfill) {
+          settle(el, 'unknown', '?')
+          continue
+        }
+        let native = false
+        try {
+          native = Boolean(polyfill.isSupported())
+        } catch {
+          native = false
+        }
+        if (native) settle(el, 'true', '')
+        else settle(el, 'polyfilled', '*')
+      }
+    </script>
+  </body>
+</html>

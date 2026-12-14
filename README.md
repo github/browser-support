@@ -2,8 +2,6 @@
 
 This library allows websites to maintain compatibility with older browsers, which do not implement newer features. It does so using [polyfills](https://developer.mozilla.org/en-US/docs/Glossary/Polyfill) for small new features, plus functions to determine if a browser supports a set of features natively or with polyfills.
 
-If you would like to see what features the browser you are currently using implements, you [can visit the documentation site](https://github.github.com/browser-support/) which displays a compatibility table that detects which features are natively supported in your browser.
-
 ### How is this used on GitHub?
 
 We use all of these polyfills on GitHub.com. We also use the `isSupported()` function to determine if the browser meets a minimum set of functionality which we expect; browsers that return `false` from `isSupported()` are excluded from error reporting and browser performance monitoring.
@@ -28,6 +26,30 @@ if (!isSupported()) {
   console.assert(isPolyfilled() === true)
 }
 ```
+
+## Documentation site
+
+The [documentation site](https://github.github.com/browser-support/) shows which features the library relies on and which of them your browser supports. It has three sections:
+
+- **Required by `isSupported()`**: one row per check in `baseSupport`. A browser that lacks one fails `isSupported()`.
+- **Polyfilled by `apply()`**: one row per polyfill. `apply()` installs the polyfill in a browser that lacks the feature.
+- **Assumed by the support target**: every Baseline Widely Available JavaScript and Web API feature that the target guarantees but `isSupported()` does not check at runtime. A browser below the floor can pass `isSupported()` and still lack one of them, for example `Promise.withResolvers()`.
+
+Each row has a "This browser" cell that tests your browser live, and one cell per floor browser with the version that shipped the feature. A grey `?` marks a feature that can't be detected at runtime.
+
+The page tests the `lib/` built from the same commit as the page, not the last npm release. The header shows that commit, the analysis date and the floor.
+
+Nobody edits rows by hand. `npm run build:docs` generates the page into `_site/` from `scripts/features.json`, web-features and MDN browser-compat-data, the data that `npm run check:features` uses. `docs/template.html` holds the markup, styles and script. The `Pages` workflow (`.github/workflows/pages.yml`) runs `npm run build` and `npm run build:docs`, then deploys `_site/`. It runs on every push to `main`, daily, and on demand. The repository's Pages source must be set to "GitHub Actions" (Settings > Pages) for the workflow to deploy.
+
+To preview the site locally, build the library first, then serve `_site/` over HTTP. The page imports `lib/` as an ES module, so it doesn't work from `file://`.
+
+```
+npm run build
+npm run build:docs
+python3 -m http.server 8000 --directory _site
+```
+
+Then open http://localhost:8000/.
 
 ## Development
 
@@ -72,7 +94,13 @@ Polyfills beyond that contract (`URL.parse()`, `bytes()`) are kept because devel
 Keeping the target current is automated:
 
 - Dependabot bumps `@mdn/browser-compat-data`, `browserslist`, `baseline-browser-mapping` and `web-features` daily in a single PR. If the new data reveals a gap, `npm test` fails on that PR.
-- The daily `sync-polyfills` workflow opens or updates a "Polyfills can be removed" pull request from the `sync-polyfills` branch when some polyfill is no longer needed by any target. The PR holds the result of `npm run sync:polyfills` (which removes every such polyfill: code, tests, dependency and docs row, and moves its check into `baseSupport`) and lists them with the result of `npm test` after removal. The workflow starts Node CI on the branch. If that run doesn't show as the required check, close and reopen the PR to start CI. The workflow closes the PR once nothing is removable. It needs the repository setting "Allow GitHub Actions to create and approve pull requests". If `main` has a gap, the workflow opens a "Browser support target is missing features" issue instead. Assign that issue to Copilot to draft the missing polyfill. The workflow updates an open issue when its content changes and closes it once resolved.
+- The daily `sync-polyfills` workflow opens or updates a "Polyfills can be removed" pull request from the `sync-polyfills` branch when some polyfill is no longer needed by any target.
+  - The PR holds the result of `npm run sync:polyfills`. That command removes every such polyfill (code, tests and dependency) and moves its check into `baseSupport`. The PR lists the removed polyfills with the result of `npm test` after removal.
+  - The workflow starts Node CI on the branch. If that run doesn't show as the required check, close and reopen the PR to start CI.
+  - The workflow closes the PR once nothing is removable.
+  - The workflow replaces the branch with a force-with-lease push. Once anyone other than the workflow pushes to the `sync-polyfills` branch, the workflow stops updating, closing or starting CI for that PR, and logs a notice. To hand the PR back to the workflow, close it or delete the branch.
+  - The workflow needs the repository setting "Allow GitHub Actions to create and approve pull requests".
+  - If `main` has a gap, the workflow opens a "Browser support target is missing features" issue instead. Assign that issue to Copilot to draft the missing polyfill. The workflow updates an open issue when its content changes and closes it once resolved.
 
 ## Contributing
 

@@ -28,7 +28,7 @@ const load = createRequire(import.meta.url)
 const bcd = load('@mdn/browser-compat-data')
 const features = load('./features.json')
 
-const BCD_BROWSERS = {
+export const BCD_BROWSERS = {
   chrome: 'chrome',
   edge: 'edge',
   firefox: 'firefox',
@@ -52,7 +52,7 @@ const compare = (a, b) => {
   return 0
 }
 
-const lookup = key => key.split('.').reduce((node, part) => node?.[part], bcd)?.__compat
+export const lookup = key => key.split('.').reduce((node, part) => node?.[part], bcd)?.__compat
 
 const isVersion = v => typeof v === 'string' && v !== 'preview'
 
@@ -80,7 +80,7 @@ const removedBy = (compat, browserId, version) => statements(compat, browserId).
 
 // The latest version in which every compat entry shipped and is still present in `version` (undefined when one
 // never did, or was removed by then).
-function addedAt(compats, browserId, version) {
+export function addedAt(compats, browserId, version) {
   const perKey = compats.map(compat => addedIn(compat, browserId, version))
   return perKey.includes(undefined) ? undefined : perKey.sort(compare).at(-1)
 }
@@ -135,7 +135,7 @@ export function isRemovedAtFloor(compat, targets) {
 }
 
 const lowDate = status => status.baseline_low_date && new Date(status.baseline_low_date.replace('≤', ''))
-const isWidelyAvailable = (status, cutoff) => Boolean(status.baseline_low_date) && lowDate(status) <= cutoff
+export const isWidelyAvailable = (status, cutoff) => Boolean(status.baseline_low_date) && lowDate(status) <= cutoff
 
 // The browserslist floor is derived from feature-level Baseline dates only. A key is backed by the floor when its
 // feature is widely available and the key was already Baseline when the feature became so. Newer keys can be widely
