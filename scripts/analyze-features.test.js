@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
+import {createRequire} from 'node:module'
 import {test} from 'node:test'
-import {analyzeFeatures, isRemovedAtFloor, lookup, measuredCompats, runtimeAdded} from './analyze-features.js'
+import {
+  analyzeFeatures,
+  checkBaseSupportFloor,
+  isRemovedAtFloor,
+  lookup,
+  measuredCompats,
+  runtimeAdded,
+} from './analyze-features.js'
+
+const features = createRequire(import.meta.url)('./features.json')
 
 const targets = new Map([['firefox', ['126']]])
 const compat = firefox => ({support: {firefox}})
@@ -50,10 +60,8 @@ test('AbortSignal.timeout partial implementation keeps the Chrome runtime floor 
   assert.equal(runtimeAdded(lookup('api.AbortSignal.timeout_static'), 'chrome'), '103')
 })
 
-test('baseSupport rejects every version below the floor that lacks a detectable Baseline feature', () => {
-  const {baseSupportFloor, errors} = analyzeFeatures()
-  assert.deepEqual(baseSupportFloor.leaks, [])
-  assert.deepEqual(errors, [])
+test('the current target has no errors', () => {
+  assert.deepEqual(analyzeFeatures().errors, [])
 })
 
 test('a multi-key native entry measures the key of its global property', () => {
@@ -65,13 +73,96 @@ test('a multi-key native entry measures the key of its global property', () => {
   assert.equal(measuredCompats({bcd}).length, 2)
 })
 
-test('baseSupport leaks surface when the Baseline Widely Available date moves ahead of baseSupport', () => {
+test('a shared property name measures only the key of its owner', () => {
+  const bcd = ['api.Request.bytes', 'api.Response.bytes', 'api.Blob.bytes']
+  assert.deepEqual(measuredCompats({bcd, global: ['Blob.prototype', 'bytes']}), [lookup('api.Blob.bytes')])
+  assert.deepEqual(measuredCompats({bcd, global: ['Response.prototype', 'bytes']}), [lookup('api.Response.bytes')])
+})
+
+test('a static property and a builtin measure the key of their owner', () => {
+  assert.deepEqual(
+    measuredCompats({
+      bcd: ['api.AbortSignal.timeout_static', 'api.Window.timeout_static'],
+      global: ['AbortSignal', 'timeout'],
+    }),
+    [lookup('api.AbortSignal.timeout_static')],
+  )
+  assert.deepEqual(
+    measuredCompats({
+      bcd: ['javascript.builtins.Set.union', 'javascript.builtins.Map.union'],
+      global: ['Set.prototype', 'union'],
+    }),
+    [lookup('javascript.builtins.Set.union')],
+  )
+})
+
+test('a globalThis property measures the window or builtin key', () => {
+  assert.deepEqual(
+    measuredCompats({
+      bcd: ['api.Window.requestIdleCallback', 'api.WorkerGlobalScope.requestIdleCallback'],
+      global: ['globalThis', 'requestIdleCallback'],
+    }),
+    [lookup('api.Window.requestIdleCallback')],
+  )
+  assert.deepEqual(
+    measuredCompats({bcd: ['javascript.builtins.AggregateError'], global: ['globalThis', 'AggregateError']}),
+    [lookup('javascript.builtins.AggregateError')],
+  )
+})
+
+// A fixed date can't make analyzeFeatures() leak forever, since maintainers close leaks by tightening baseSupport.
+// A controlled target, native entries and cutoff keeps this deterministic.
+const nativeFor = (...paths) => features.filter(f => f.kind === 'native' && paths.includes(f.global?.join('.')))
+const floorTargets = new Map([
+  ['chrome', ['125']],
+  ['firefox', ['127']],
+])
+const floorCutoff = new Date('2024-06-14')
+
+test('baseSupportFloor reports the leaks of a baseSupport that lacks recent checks', () => {
+  const {enforced, leaks} = checkBaseSupportFloor(
+    floorTargets,
+    nativeFor('URL.canParse', 'AbortSignal.any'),
+    new Map(),
+    floorCutoff,
+  )
+  assert.deepEqual(enforced, [
+    ['chrome', '120'],
+    ['firefox', '124'],
+  ])
+  assert.deepEqual(
+    leaks.map(({browser, enforced: version}) => [browser, version]),
+    [
+      ['chrome', '120'],
+      ['firefox', '124'],
+    ],
+  )
+  const featureIds = browser => leaks.find(leak => leak.browser === browser).features.map(({feature}) => feature)
+  assert.equal(featureIds('chrome').includes('set-methods'), true)
+  assert.equal(featureIds('firefox').includes('async-clipboard'), true)
+  assert.equal(featureIds('firefox').includes('set-methods'), true)
+})
+
+test('adding the missing checks clears the baseSupportFloor leaks', () => {
+  const {enforced, leaks} = checkBaseSupportFloor(
+    floorTargets,
+    nativeFor('URL.canParse', 'AbortSignal.any', 'Set.prototype.union', 'ShadowRoot.prototype.clonable'),
+    new Map(),
+    floorCutoff,
+  )
+  assert.deepEqual(enforced, [
+    ['chrome', '124'],
+    ['firefox', '127'],
+  ])
+  assert.deepEqual(leaks, [])
+})
+
+test('baseSupport leaks are warnings that never become errors', () => {
   withBrowserslist('baseline widely available on 2027-02-01', () => {
-    const {baseSupportFloor, errors} = analyzeFeatures()
-    assert.notEqual(baseSupportFloor.leaks.length, 0)
+    const {errors} = analyzeFeatures()
     assert.equal(
       errors.some(error => error.startsWith('baseSupport runtime floor for ')),
-      true,
+      false,
     )
   })
 })

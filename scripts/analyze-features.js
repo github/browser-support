@@ -23,7 +23,8 @@
 // `baseline` is the upper bound (every baseSupport check passes at the floor). `baseSupportFloor` is the lower bound:
 // baseSupport must reject versions below the floor that lack a detectable Baseline Widely Available feature. Its
 // runtime floor is the highest version at which every `native` check is true, counting partial implementations
-// because `'prop' in Owner` is already true for them.
+// because `'prop' in Owner` is already true for them. Lower-bound leaks are reported, never added to `errors`: like
+// removable polyfills they appear when the calendar moves, so they must not fail unrelated PRs or stop sync:polyfills.
 import {createRequire} from 'node:module'
 import browserslist from 'browserslist'
 import {features as webFeatures} from 'web-features'
@@ -189,11 +190,22 @@ function isDetectable(key) {
   return name !== owner && NAME.test(name)
 }
 
-// baseSupport checks `entry.global`'s property, so the BCD key for that property is what the entry measures. Without a
-// `global` or a matching key, every key counts and the earliest one is the conservative guarantee.
+// baseSupport checks `entry.global`'s property on its owner, so the BCD key for that owner and property is what the
+// entry measures (`['Blob.prototype', 'bytes']` is `api.Blob.bytes`, not `api.Request.bytes`). Keys match the owner's
+// exact BCD name. Without a `global` or a matching key, every key counts and the earliest one is the conservative
+// guarantee.
 export function measuredCompats(entry) {
-  const prop = entry.global?.[1]
-  const matched = prop ? entry.bcd.filter(key => key.endsWith(`.${prop}`) || key.endsWith(`.${prop}_static`)) : []
+  const [ownerPath, prop] = entry.global ?? []
+  let matched = []
+  if (ownerPath && prop) {
+    const owner = ownerPath.replace(/\.prototype$/, '')
+    const names = [prop, `${prop}_static`]
+    const globalKeys = [`javascript.builtins.${prop}`, `api.${prop}`, ...names.map(name => `api.Window.${name}`)]
+    matched =
+      owner === 'globalThis'
+        ? entry.bcd.filter(key => globalKeys.includes(key))
+        : entry.bcd.filter(key => names.some(name => key.endsWith(`.${owner}.${name}`)))
+  }
   return (matched.length ? matched : entry.bcd).map(lookup).filter(Boolean)
 }
 
@@ -201,7 +213,7 @@ export function measuredCompats(entry) {
 // bound: baseSupport must also reject the versions just below the floor. `enforced` is the highest version at which
 // every baseSupport check is true at runtime, so a detectable Baseline Widely Available key that arrived later (but
 // at or before the floor) is a leak: browsers between `enforced` and that version pass isSupported() without it.
-function checkBaseSupportFloor(targets, nativeEntries, polyfillKeys, cutoff, errors) {
+export function checkBaseSupportFloor(targets, nativeEntries, polyfillKeys, cutoff) {
   const baseSupportFloor = {enforced: [], leaks: []}
   const nativeCompats = nativeEntries.map(measuredCompats).filter(c => c.length)
   const candidates = []
@@ -245,12 +257,7 @@ function checkBaseSupportFloor(targets, nativeEntries, polyfillKeys, cutoff, err
     const leaked = [...byFeature.values()].sort(
       (a, b) => compare(b.version, a.version) || a.feature.localeCompare(b.feature),
     )
-    const [example] = leaked
-    const more = leaked.length > 1 ? ` and ${leaked.length - 1} more` : ''
     baseSupportFloor.leaks.push({browser, enforced, target, features: leaked})
-    errors.push(
-      `baseSupport runtime floor for ${browser} (${enforced}) is below ${example.version} needed by ${example.feature} (${example.key})${more}; add a check to baseSupport in src/index.ts and scripts/features.json`,
-    )
   }
   return baseSupportFloor
 }
@@ -336,7 +343,7 @@ function checkBaseline(targets, polyfillKeys, cutoff, date, errors) {
  * `baseSupportFloor.enforced` is the highest version per target browser at which every `native` check is true at
  * runtime (partial implementations count, see runtimeAdded). `leaks` has one entry per browser for which a detectable
  * Baseline Widely Available key (`features`, highest version first) arrived after `enforced` but at or before the
- * floor, so baseSupport lets the versions in between through.
+ * floor, so baseSupport lets the versions in between through. Leaks are warnings and never appear in `errors`.
  */
 export function analyzeFeatures() {
   const errors = []
@@ -393,7 +400,6 @@ export function analyzeFeatures() {
     features.filter(f => f.kind === 'native'),
     polyfillKeys,
     cutoff,
-    errors,
   )
   return result
 }

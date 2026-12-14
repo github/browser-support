@@ -55,6 +55,7 @@ export const baseSupport =
   'canParse' in URL &&
   'reportError' in globalThis &&
   // ES2025
+  typeof Set === 'function' &&
   'union' in Set.prototype &&
   'intersection' in Set.prototype &&
   'difference' in Set.prototype &&
@@ -63,7 +64,9 @@ export const baseSupport =
   'isSupersetOf' in Set.prototype &&
   'isDisjointFrom' in Set.prototype &&
   // Floor gates: members that raise the runtime floor of Chrome and Safari to the browserslist target
+  typeof ShadowRoot === 'function' &&
   'clonable' in ShadowRoot.prototype &&
+  typeof CSSImportRule === 'function' &&
   'supportsText' in CSSImportRule.prototype &&
   // 'requestIdleCallback' in window && // Polyfilled
   true
