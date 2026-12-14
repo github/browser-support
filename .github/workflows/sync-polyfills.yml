@@ -69,6 +69,8 @@ jobs:
           GAP_TITLE: Browser support target is missing features
           REMOVE_TITLE: Polyfills can be removed
           SYNC_BRANCH: sync-polyfills
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BOT_EMAIL: 41898299+github-actions[bot]@users.noreply.github.com
         run: |
           # same BODY_FILE CURRENT: whether the current body matches the file, ignoring trailing whitespace.
           same() {
@@ -113,26 +115,45 @@ jobs:
           upsert "$REMOVE_TITLE"
           pr=$(gh pr list --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // empty')
 
+          gh auth setup-git
+          # Read once and use for the ownership check, the tree comparison and the push lease, so all three see the same head.
+          # A bare assignment keeps bash -e's exit check, so a failed lookup fails the step instead of reading as an absent branch.
+          remote=$(git ls-remote origin "refs/heads/$SYNC_BRANCH")
+          head=${remote%%[[:space:]]*}
+
+          # The workflow regenerates the branch from the default branch, so it only replaces a head it made itself:
+          # one commit on top of the default branch, authored and committed by the bot. Any other head carries a maintainer's
+          # work (an added commit, an amend, a web edit, "Update branch", a rebase by GitHub), and the next run would erase it.
+          # With no open PR the branch is stale, so it can be replaced whoever wrote it.
+          if [ -n "$pr" ] && [ -n "$head" ]; then
+            owned=$(gh api "repos/$GH_REPO/compare/$DEFAULT_BRANCH...$head" --jq '.ahead_by == 1 and (.commits | length) == 1 and (.commits[0].parents | length) == 1 and (.commits[0].commit | .author.email == env.BOT_EMAIL and .committer.email == env.BOT_EMAIL)')
+            if [ "$owned" != true ]; then
+              echo "::notice::A maintainer has pushed to $SYNC_BRANCH, so the workflow leaves pull request #$pr alone."
+              exit 0
+            fi
+          fi
+
           if [ "$CHANGED" != true ]; then
             [ -z "$pr" ] || gh pr close "$pr" --delete-branch --comment 'Resolved: the daily Sync polyfills workflow no longer finds removable polyfills.'
             exit 0
           fi
 
-          gh auth setup-git
           subject=$(sed -n '1s/^#* *//p' "$RUNNER_TEMP/summary.md")
           git switch -c "$SYNC_BRANCH"
           git add -A
-          git -c 'user.name=github-actions[bot]' -c 'user.email=41898299+github-actions[bot]@users.noreply.github.com' \
+          git -c 'user.name=github-actions[bot]' -c "user.email=$BOT_EMAIL" \
             commit --message "${subject:-Remove polyfills no longer needed by the browser support target}"
 
-          # The workflow owns this branch and regenerates it from the default branch every run, so a force push is expected.
           # Skip the push only when the tree and the base both match: a moved default branch needs a rebase even if the tree is the same.
-          if git fetch --depth=2 origin "+refs/heads/$SYNC_BRANCH:refs/remotes/origin/$SYNC_BRANCH" \
-            && git diff --quiet "origin/$SYNC_BRANCH" HEAD \
-            && [ "$(git rev-parse "origin/$SYNC_BRANCH^")" = "$(git rev-parse 'HEAD^')" ]; then
-            sha=$(git rev-parse "origin/$SYNC_BRANCH")
+          # The lease names the head read above, and an empty value means the branch must still be absent. A push that loses the race
+          # fails the step, and the next run reconciles from the remote state.
+          if [ -n "$head" ] \
+            && git fetch --depth=2 origin "$head" \
+            && git diff --quiet "$head" HEAD \
+            && [ "$(git rev-parse "$head^")" = "$(git rev-parse 'HEAD^')" ]; then
+            sha=$head
           else
-            git push --force origin "HEAD:refs/heads/$SYNC_BRANCH"
+            git push --force-with-lease="refs/heads/$SYNC_BRANCH:$head" origin "HEAD:refs/heads/$SYNC_BRANCH"
             sha=$(git rev-parse HEAD)
           fi
 
