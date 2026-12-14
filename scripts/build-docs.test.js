@@ -3,10 +3,10 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
-import {collectRows, escapeHtml, renderRow, vendorImports} from './build-docs.js'
+import {collectRows, escapeHtml, renderMinimums, renderRow, vendorImports} from './build-docs.js'
 
 const manifest = JSON.parse(readFileSync(new URL('./features.json', import.meta.url), 'utf8'))
-const {rows, floor} = collectRows()
+const {rows, floor, minimums} = collectRows()
 
 test('Promise.withResolvers is an assumed feature with a runtime check', () => {
   const row = rows.find(({id}) => id === 'promise-withresolvers')
@@ -51,7 +51,7 @@ test('every polyfill and every native check has a row in its section', () => {
   )
 })
 
-test('floor cells carry their browser and the version that shipped, omitted for n/a', () => {
+test('floor cells show the version that shipped, n/a when it never did', () => {
   const rendered = renderRow(
     {
       section: 'assumed',
@@ -66,23 +66,85 @@ test('floor cells carry their browser and the version that shipped, omitted for 
       ['firefox', '125'],
     ],
   )
-  assert.match(rendered, /data-supported="true"[^>]*data-browser="safari" data-added="26\.2"/)
-  assert.match(rendered, /data-supported="unknown"[^>]*data-browser="firefox">/)
+  assert.match(rendered, /data-supported="true"[^>]*>\s*<div>26\.2\+<\/div>/)
+  assert.match(rendered, /data-supported="unknown"[^>]*>\s*<div>n\/a<\/div>/)
 })
 
-test('AbortSignal.timeout records the partial Chrome implementation as data-runtime', () => {
-  const row = rows.find(({id}) => id === 'api.AbortSignal.timeout_static')
-  const chrome = floor.findIndex(([browser]) => browser === 'chrome')
-  assert.ok(chrome >= 0)
-  const cell = renderRow(row, floor).match(/<td[^>]*data-browser="chrome"[^>]*>/)[0]
-  assert.match(cell, /data-added="124" data-runtime="103"/)
+const minimum = browser => minimums.find(entry => entry.browser === browser)
+
+test('minimums has one entry per floor browser, in order', () => {
+  assert.deepEqual(
+    minimums.map(({browser, target}) => [browser, target]),
+    floor,
+  )
 })
 
-test('required rows carry runtimeSupport per floor browser, other rows do not', () => {
-  for (const row of rows) {
-    if (row.section === 'required') assert.equal(row.runtimeSupport.length, floor.length, row.id)
-    else assert.ok(!row.runtimeSupport, row.id)
-  }
+test('chrome gates on ShadowRoot.prototype.clonable, not on AbortSignal.timeout, which Chrome 103 half-ships', () => {
+  const {target, gate, nativeAll} = minimum('chrome')
+  assert.equal(target, '125')
+  assert.equal(gate.version, '124')
+  assert.ok(gate.features.includes('ShadowRoot.prototype.clonable'))
+  assert.ok(!gate.features.includes('AbortSignal.timeout'))
+  assert.equal(nativeAll.version, '144')
+  assert.deepEqual(nativeAll.missing, [])
+})
+
+test('firefox gates on Set.prototype.union at its floor', () => {
+  const {target, gate, nativeAll} = minimum('firefox')
+  assert.equal(target, '127')
+  assert.equal(gate.version, '127')
+  assert.ok(gate.features.includes('Set.prototype.union'))
+  assert.equal(nativeAll.version, '144')
+})
+
+test('safari gates on CSSImportRule.prototype.supportsText and never shipped requestIdleCallback', () => {
+  const {target, gate, nativeAll} = minimum('safari')
+  assert.equal(target, '17.5')
+  assert.equal(gate.version, '17.5')
+  assert.ok(gate.features.includes('CSSImportRule.prototype.supportsText'))
+  assert.deepEqual(nativeAll.missing, ['requestIdleCallback'])
+  assert.equal(nativeAll.version, '26.2')
+})
+
+test('renderMinimums summarizes each browser, flags latest-only ones and escapes text', () => {
+  const lt = '<'
+  const rendered = renderMinimums([
+    {
+      browser: 'and_chr',
+      name: `${lt}b>Chrome`,
+      target: '140',
+      latestOnly: true,
+      gate: {version: '140', features: ['a', 'b', 'c']},
+      nativeAll: {version: undefined, features: [], missing: []},
+    },
+    {
+      browser: 'safari',
+      name: 'Safari',
+      target: '17.5',
+      latestOnly: false,
+      gate: {version: '17.5', features: [`${lt}i>x`]},
+      nativeAll: {version: '26.2', features: ['y'], missing: ['requestIdleCallback', 'z']},
+    },
+    {
+      browser: 'chrome',
+      name: 'Chrome',
+      target: '125',
+      latestOnly: false,
+      gate: {version: '124', features: ['a']},
+      nativeAll: {version: '144', features: ['p', 'q'], missing: []},
+    },
+  ])
+  const [mobile, safari, chrome] = rendered.split('</tr>')
+  assert.match(mobile, /<th>&lt;b&gt;Chrome<\/th>/)
+  assert.match(mobile, /140\+ <span class="sub">latest tracked<\/span>/)
+  assert.match(mobile, /140\+ <span class="sub">a \(\+2\)<\/span>/)
+  assert.match(mobile, /All native/)
+  assert.doesNotMatch(chrome, /latest tracked/)
+  assert.match(safari, /&lt;i&gt;x/)
+  assert.match(safari, /Needs apply\(\)\s*<span class="sub">requestIdleCallback, z unshipped; others 26\.2\+<\/span>/)
+  assert.match(chrome, /144\+ <span class="sub">p \(\+1\)<\/span>/)
+  assert.equal(rendered.includes(`${lt}b>`), false)
+  assert.equal(rendered.includes(`${lt}i>`), false)
 })
 
 test('an assumed feature covered by a required or polyfilled row is not listed again', () => {
