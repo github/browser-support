@@ -113,13 +113,14 @@ jobs:
           upsert "$GAP_TITLE"
           # Removal used to be an issue. Close any left over.
           upsert "$REMOVE_TITLE"
-          pr=$(gh pr list --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // empty')
 
           gh auth setup-git
           # Read once and use for the ownership check, the tree comparison and the push lease, so all three see the same head.
+          # Read before the PR lookup: a push after this read fails the lease, and a PR opened before the lookup gets the ownership check.
           # A bare assignment keeps bash -e's exit check, so a failed lookup fails the step instead of reading as an absent branch.
           remote=$(git ls-remote origin "refs/heads/$SYNC_BRANCH")
           head=${remote%%[[:space:]]*}
+          pr=$(gh pr list --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // empty')
 
           # The workflow regenerates the branch from the default branch, so it only replaces a head it made itself:
           # one commit on top of the default branch, authored and committed by the bot. Any other head carries a maintainer's
@@ -134,7 +135,12 @@ jobs:
           fi
 
           if [ "$CHANGED" != true ]; then
-            [ -z "$pr" ] || gh pr close "$pr" --delete-branch --comment 'Resolved: the daily Sync polyfills workflow no longer finds removable polyfills.'
+            if [ -n "$pr" ]; then
+              # --delete-branch deletes whatever the branch points at by then, so close first and delete under the lease.
+              # If a maintainer pushed after the read, the delete fails the step and the branch survives; the PR stays reopenable.
+              gh pr close "$pr" --comment 'Resolved: the daily Sync polyfills workflow no longer finds removable polyfills.'
+              [ -z "$head" ] || git push --force-with-lease="refs/heads/$SYNC_BRANCH:$head" origin ":refs/heads/$SYNC_BRANCH"
+            fi
             exit 0
           fi
 
