@@ -56,6 +56,76 @@ test('an assumed feature covered by a required or polyfilled row is not listed a
   )
 })
 
+const floorCells = html =>
+  [...html.matchAll(/<td\s+data-supported="(\w+)"[^>]*>\s*<div>([^<]*)<\/div>/g)].map(match => match.slice(1))
+
+test('a polyfilled row marks floor browsers that shipped after the floor, or never, as polyfilled', () => {
+  const rendered = renderRow(
+    {
+      section: 'polyfilled',
+      id: 'x',
+      name: 'x',
+      baselineLow: null,
+      check: {kind: 'polyfill', key: 'x'},
+      support: ['47', '18.2', undefined, '125'],
+    },
+    [
+      ['chrome', '125'],
+      ['safari', '17.5'],
+      ['safari', '17.5'],
+      ['chrome', '125'],
+    ],
+  )
+  assert.deepEqual(floorCells(rendered), [
+    ['true', '47+'],
+    ['polyfilled', '18.2+ *'],
+    ['polyfilled', 'n/a *'],
+    ['true', '125+'],
+  ])
+  assert.match(rendered, /title="Polyfilled at Safari 17\.5; native in 18\.2\+"/)
+  assert.match(rendered, /title="Not shipped in Safari; polyfilled by apply\(\)"/)
+})
+
+test('required and assumed rows keep native styling regardless of version', () => {
+  for (const section of ['required', 'assumed']) {
+    const rendered = renderRow(
+      {
+        section,
+        id: 'x',
+        name: 'x',
+        baselineLow: null,
+        check: {kind: 'expr', code: 'true'},
+        support: ['26.2', undefined],
+      },
+      [
+        ['safari', '17.5'],
+        ['safari', '17.5'],
+      ],
+    )
+    assert.deepEqual(floorCells(rendered), [
+      ['true', '26.2+'],
+      ['unknown', 'n/a'],
+    ])
+  }
+})
+
+test('every polyfilled row of the real table follows the floor comparison', () => {
+  for (const row of rows.filter(({section}) => section === 'polyfilled')) {
+    const cells = floorCells(renderRow(row, floor))
+    assert.equal(cells.length, floor.length)
+    for (const [index, [state, text]] of cells.entries()) {
+      assert.equal(text.endsWith('*'), state === 'polyfilled', `${row.id} column ${index}`)
+    }
+  }
+})
+
+test('an assumed row shows its Baseline date, and each row carries its section and lowercase name', () => {
+  const row = rows.find(({id}) => id === 'promise-withresolvers')
+  const rendered = renderRow(row, floor)
+  assert.match(rendered, /<span class="baseline">Baseline 2024-03-05<\/span>/)
+  assert.match(rendered, /data-section="assumed" data-name="promise\.withresolvers\(\)"/)
+})
+
 test('interpolated names and checks are escaped', () => {
   const lt = '<'
   assert.equal(escapeHtml(`${lt}b class="a" id='b'>&`), '&lt;b class=&quot;a&quot; id=&#39;b&#39;&gt;&amp;')

@@ -32,19 +32,24 @@ const BROWSER_NAMES = {
   android: 'Android WebView',
 }
 
+const MOBILE_LATEST_ONLY = ['and_chr', 'and_ff']
+
 const SECTIONS = [
   {
     id: 'required',
+    label: 'Required',
     title: 'Required by isSupported()',
     text: 'isSupported() returns false in a browser that lacks any of these. Every browser at or above the floor has them natively, so the library does not polyfill them.',
   },
   {
     id: 'polyfilled',
+    label: 'Polyfilled',
     title: 'Polyfilled by apply()',
     text: 'apply() installs these in a browser that lacks them. isSupported() also checks each one, so it returns false until apply() has run.',
   },
   {
     id: 'assumed',
+    label: 'Assumed',
     title: 'Assumed by the support target',
     text: 'The target guarantees these Baseline Widely Available features, but isSupported() does not check them at runtime. A browser below the floor can pass isSupported() and still lack one of them. Newest first.',
   },
@@ -263,20 +268,46 @@ function liveCell(check) {
   return html`<td data-code="${check.code}"><div>…</div></td>`
 }
 
+const compareVersion = (a, b) => {
+  const [left, right] = [a, b].map(version => version.split('.').map(Number))
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    const difference = (left[i] ?? 0) - (right[i] ?? 0)
+    if (difference) return difference
+  }
+  return 0
+}
+
+// On a polyfilled row, a floor browser that shipped the feature after its floor version (or never) needs apply().
+function supportCell(row, version, [browserId, floorVersion]) {
+  const browser = browserName(browserId)
+  if (row.section === 'polyfilled') {
+    if (version === undefined) {
+      return html`<td data-supported="polyfilled" title="Not shipped in ${browser}; polyfilled by apply()">
+        <div>n/a *</div>
+      </td>`
+    }
+    if (compareVersion(version, floorVersion) > 0) {
+      return html`<td
+        data-supported="polyfilled"
+        title="Polyfilled at ${browser} ${floorVersion}; native in ${version}+"
+      >
+        <div>${version}+ *</div>
+      </td>`
+    }
+  } else if (version === undefined) {
+    return html`<td data-supported="unknown" title="Not shipped in ${browser}"><div>n/a</div></td>`
+  }
+  return html`<td data-supported="true" title="Shipped in ${browser} ${version}"><div>${version}+</div></td>`
+}
+
 export function renderRow(row, floor) {
   const name = html`<code>${row.name}</code>`
   const label = row.href ? html`<a href="${row.href}">${name}</a>` : name
-  const title = row.baselineLow ? `Baseline low ${row.baselineLow}` : ''
-  const cells = row.support.map((version, index) => {
-    const browser = browserName(floor[index][0])
-    if (version === undefined) {
-      return html`<td data-supported="unknown" title="Not shipped in ${browser}"><div>n/a</div></td>`
-    }
-    return html`<td data-supported="true" title="Shipped in ${browser} ${version}"><div>${version}+</div></td>`
-  })
+  const baseline = row.baselineLow ? html`<span class="baseline">Baseline ${row.baselineLow}</span>` : ''
+  const cells = row.support.map((version, index) => supportCell(row, version, floor[index]))
   return String(
-    html`<tr data-id="${row.id}">
-      <th title="${title}">${label}</th>
+    html`<tr data-id="${row.id}" data-section="${row.section}" data-name="${row.name.toLowerCase()}">
+      <th>${label}${baseline}</th>
       ${liveCell(row.check)}${cells}
     </tr>`,
   )
@@ -284,7 +315,7 @@ export function renderRow(row, floor) {
 
 function renderSections({rows, floor}) {
   return SECTIONS.map(({id, title, text}) => {
-    const heading = html`<tr>
+    const heading = html`<tr class="section-heading" id="section-${id}" data-section="${id}">
       <th colspan="${floor.length + 2}">
         <h2>${title}</h2>
         <p>${text}</p>
@@ -292,6 +323,14 @@ function renderSections({rows, floor}) {
     </tr>`
     return [heading, ...rows.filter(row => row.section === id).map(row => renderRow(row, floor))].join('\n')
   }).join('\n')
+}
+
+function renderNav(rows) {
+  const links = SECTIONS.map(({id, label}) => {
+    const count = rows.filter(row => row.section === id).length
+    return html`<a href="#section-${id}">${label} (${count})</a>`
+  })
+  return links.join(' · ')
 }
 
 const fill = (template, values) =>
@@ -344,6 +383,11 @@ function build() {
     date: escapeHtml(data.date),
     cutoff: escapeHtml(data.cutoff),
     floor: escapeHtml(floor.map(heading).join(', ')),
+    floorNote: data.floor.some(([browser]) => MOBILE_LATEST_ONLY.includes(browser))
+      ? ' Browserslist tracks only the latest release for Chrome Android and Firefox Android.'
+      : '',
+    nav: renderNav(data.rows),
+    colspan: String(floor.length + 2),
     sha: escapeHtml(commit),
     importmap,
     columns: floor.map(column => html`<th>${heading(column)}</th>`).join('\n'),
