@@ -15,6 +15,26 @@ test('Promise.withResolvers is an assumed feature with a runtime check', () => {
   assert.equal(row.support.length, floor.length)
 })
 
+test('the iterators row does not mistake the iterator protocol for the Iterator global', () => {
+  const row = rows.find(({id}) => id === 'iterators')
+  assert.equal(row?.section, 'assumed')
+  assert.doesNotMatch(row.check?.code ?? '', /\bIterator\b/)
+})
+
+test('a feature is checked on every one of its keys, not only the first', () => {
+  const {code} = rows.find(({id}) => id === 'async-clipboard').check
+  for (const part of [
+    "typeof Clipboard !== 'undefined'",
+    "'read' in Clipboard.prototype",
+    "typeof ClipboardItem !== 'undefined'",
+  ]) {
+    assert.ok(code.includes(part), `${part} is missing from ${code}`)
+  }
+  assert.ok(code.indexOf('typeof Clipboard ') < code.indexOf("'read' in Clipboard.prototype"))
+  const parts = code.split(' && ')
+  assert.equal(new Set(parts).size, parts.length)
+})
+
 test('every polyfill and every native check has a row in its section', () => {
   const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8')
   const registered = source.match(/export const polyfills = \{([^}]*)\}/)[1].match(/\w+/g)

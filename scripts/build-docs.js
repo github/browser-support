@@ -70,13 +70,50 @@ const SYNTAX = {
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/
 
 // Keys a window can't test: instance properties (a prototype lookup can't see them) and interfaces that only
-// exist in a service worker or behind a WebGL extension.
+// exist in a worker, a worklet or behind a WebGL extension.
 const UNTESTABLE = [
   'javascript.builtins.Error.cause',
+  'javascript.builtins.AggregateError.errors', // instance property
+  'javascript.builtins.RegExp.lastIndex', // instance property
+  'javascript.builtins.Intl.Segments', // the result of Segmenter.segment(), not a property of Intl
+  'javascript.builtins.SharedArrayBuffer', // only exposed to cross-origin isolated pages
+  'javascript.builtins.undefined', // a value, not a global that `typeof` can find missing
   'api.Document.location',
+  'api.Event.isTrusted', // unforgeable instance property
+  'api.AbstractRange.startContainer', // Chromium defines it on Range.prototype
+  'api.AbstractRange.endContainer', // Chromium defines it on Range.prototype
+  // Exposed only in workers, service workers and worklets:
+  'api.AudioWorkletProcessor',
+  'api.Client',
+  'api.Clients',
+  'api.ExtendableEvent',
+  'api.ExtendableMessageEvent',
+  'api.FetchEvent',
+  'api.FileReaderSync',
+  'api.FileSystemFileHandle.createSyncAccessHandle',
+  'api.FileSystemSyncAccessHandle',
   'api.PushEvent',
+  'api.PushMessageData',
   'api.WebGLVertexArrayObjectOES',
+  'api.WindowClient',
+  'api.WorkerLocation',
+  'api.WorkerNavigator',
 ]
+
+// Interfaces with a single instance whose members are unforgeable: they sit on the object, not on the prototype.
+const SINGLETONS = {Window: 'window', Location: 'location'}
+
+// `javascript.builtins.Iterator` is the iterator protocol, which every browser had long before the `Iterator` global
+// (see its constructor entry). A top-level builtin whose constructor entry shipped at a different version is not the
+// global, so a `typeof` check would report browsers that have the protocol as missing it.
+const versionsAdded = compat =>
+  Object.entries(compat.support)
+    .map(([browser, statements]) => `${browser}:${[statements].flat().map(({version_added}) => version_added)}`)
+    .join()
+const describesGlobal = owner => {
+  const [top, constructor] = [`javascript.builtins.${owner}`, `javascript.builtins.${owner}.${owner}`].map(lookup)
+  return !top || !constructor || versionsAdded(top) === versionsAdded(constructor)
+}
 
 // Mechanical detection from a browser-compat-data key; undefined when a window can't test it reliably. Skipped:
 // - ECMAScript intrinsics that are not globals (AsyncFunction, Generator, TypedArray...), found by their absence from
@@ -89,8 +126,8 @@ function deriveCode(key) {
   if (area === 'javascript' && rest[0] === 'builtins') {
     const [, owner, member, ...deeper] = rest
     if (!IDENTIFIER.test(owner) || !(owner in global) || deeper.length) return
-    if (member === undefined) return `typeof ${owner} !== 'undefined'`
-    if (member === owner || !IDENTIFIER.test(member)) return
+    if (member === undefined) return describesGlobal(owner) ? `typeof ${owner} !== 'undefined'` : undefined
+    if (member === owner || !IDENTIFIER.test(member) || /[a-z0-9]_[a-z0-9]/.test(member)) return
     return `'${member}' in ${owner} || (${owner}.prototype != null && '${member}' in ${owner}.prototype)`
   }
   if (area === 'api') {
@@ -101,17 +138,28 @@ function deriveCode(key) {
     const name = isStatic ? member.slice(0, -'_static'.length) : member
     if (name === owner || !IDENTIFIER.test(name) || name.includes('_')) return
     if (isStatic) return `'${name}' in ${owner}`
+    // A capitalized member is a named constructor (Audio, Image, Option), which is a global of its own.
+    if (/^[A-Z][a-z]/.test(name)) return `'${name}' in globalThis`
     // Window is [Global], so its members live on the window itself, not on Window.prototype.
-    return owner === 'Window' ? `'${name}' in window` : `'${name}' in ${owner}.prototype`
+    return owner in SINGLETONS ? `'${name}' in ${SINGLETONS[owner]}` : `'${name}' in ${owner}.prototype`
   }
 }
 
+// Every derivable key has to pass, because a browser can ship the interface long before its newer members (Firefox
+// has Clipboard since 63 but Clipboard.read only since 127). Shallower keys go first so `typeof` guards the member
+// checks; Array.prototype.sort is stable, so the feature's own order breaks ties.
 function deriveCheck(keys) {
-  for (const key of keys) {
-    const code = deriveCode(key)
-    if (code) return {kind: 'expr', code}
-  }
-  return null
+  const depth = key => key.split('.').length
+  const codes = [
+    ...new Set(
+      [...keys]
+        .sort((a, b) => depth(a) - depth(b))
+        .map(deriveCode)
+        .filter(Boolean),
+    ),
+  ]
+  if (!codes.length) return null
+  return {kind: 'expr', code: codes.length === 1 ? codes[0] : codes.map(code => `(${code})`).join(' && ')}
 }
 
 const mdnUrl = keys => keys.map(lookup).find(compat => compat?.mdn_url)?.mdn_url
