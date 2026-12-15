@@ -35,7 +35,7 @@ The [documentation site](https://github.github.com/browser-support/) shows which
 - **Polyfilled by `apply()`**: one row per polyfill. `apply()` installs the polyfill in a browser that lacks the feature.
 - **Assumed by the support target**: Baseline Widely Available JavaScript and Web API features expected at the floor. This is informational reference data from web-features and MDN browser-compat-data. It is collapsed by default, searchable and not checked individually by `isSupported()`. A browser below the floor can pass `isSupported()` and still lack one of them, for example `Promise.withResolvers()`.
 
-The "This browser" column tests the Required and Polyfilled rows live in your browser. Every row has one cell per floor browser with the version that shipped the feature. The "Minimum versions by browser" table at the top shows, for each floor browser, its support target, the version that passes `isSupported()` at runtime and the version from which no polyfill is needed.
+The "This browser" column tests the Required and Polyfilled rows live in your browser. Every row has one cell per floor browser with the version that shipped the feature.
 
 The page tests the `lib/` built from the same commit as the page, not the last npm release. The header shows that commit, the analysis date and the floor.
 

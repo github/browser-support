@@ -10,23 +10,12 @@
 //   check        how the page detects the feature in the visitor's browser: {kind: 'polyfill', key} or
 //                {kind: 'expr', code}. It is null on every assumed row, which the page never probes.
 //   support      per floor browser (same order as `floor`), the version that shipped the feature, or undefined.
-//
-// collectRows() also returns `minimums`, one summary per floor browser: the support target, the version that
-// isSupported()'s checks need at runtime (`gate`) and the version from which every polyfill is native (`nativeAll`).
 import {execFileSync} from 'node:child_process'
 import {cpSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {dirname, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {features as webFeatures} from 'web-features'
-import {
-  BCD_BROWSERS,
-  addedAt,
-  analyzeFeatures,
-  isWidelyAvailable,
-  lookup,
-  measuredCompats,
-  runtimeAdded,
-} from './analyze-features.js'
+import {BCD_BROWSERS, addedAt, analyzeFeatures, isWidelyAvailable, lookup} from './analyze-features.js'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 
@@ -81,14 +70,6 @@ const mdnUrl = keys => keys.map(lookup).find(compat => compat?.mdn_url)?.mdn_url
  *   date: string,
  *   cutoff: string,
  *   rows: Array<{section: string, id: string, name: string, href?: string, baselineLow: string | null, check: object | null, support: Array<string | undefined>}>,
- *   minimums: Array<{
- *     browser: string,
- *     name: string,
- *     target: string,
- *     latestOnly: boolean,
- *     gate: {version: string | undefined, features: string[]},
- *     nativeAll: {version: string | undefined, features: string[], missing: string[]},
- *   }>,
  *   errors: string[],
  * }}
  */
@@ -102,17 +83,6 @@ export function collectRows() {
   const cutoff = new Date(baseline.cutoff)
   const covered = new Set()
   const rows = []
-  const runtimes = []
-
-  // The earliest version at which baseSupport's check for this entry passes, as checkBaseSupportFloor measures it.
-  const runtimeSupport = feature =>
-    floor.map(([browser, version]) =>
-      measuredCompats(feature)
-        .map(compat => runtimeAdded(compat, BCD_BROWSERS[browser], version))
-        .filter(Boolean)
-        .sort(compareVersion)
-        .at(0),
-    )
 
   const addManifestRow = (section, id, check, {feature, added}) => {
     for (const key of feature.bcd) covered.add(key)
@@ -125,7 +95,6 @@ export function collectRows() {
       check,
       support: order.map(index => added[index][1]),
     })
-    if (section === 'required') runtimes.push({name: feature.name, versions: runtimeSupport(feature)})
   }
   for (const entry of native) {
     const {global, bcd} = entry.feature
@@ -168,45 +137,7 @@ export function collectRows() {
   assumed.sort((a, b) => b.baselineLow.localeCompare(a.baselineLow) || a.id.localeCompare(b.id))
   rows.push(...assumed)
 
-  const minimums = computeMinimums(
-    floor,
-    runtimes,
-    rows.filter(({section}) => section === 'polyfilled'),
-  )
-
-  return {floor, date: baseline.date, cutoff: baseline.cutoff, rows, minimums, errors}
-}
-
-// The highest version among the entries that have one, with every name that shares it.
-const highest = entries => {
-  const shipped = entries.filter(({version}) => version !== undefined)
-  const version = shipped
-    .map(entry => entry.version)
-    .sort(compareVersion)
-    .at(-1)
-  return {version, features: shipped.filter(entry => entry.version === version).map(({name}) => name)}
-}
-
-/**
- * @param {Array<[string, string]>} floor
- * @param {Array<{name: string, versions: Array<string | undefined>}>} runtimes `required` features, with the version at which each passes per floor browser
- * @param {Array<{name: string, support: Array<string | undefined>}>} polyfilled
- */
-export function computeMinimums(floor, runtimes, polyfilled) {
-  return floor.map(([browser, target], index) => {
-    const natives = polyfilled.map(row => ({name: row.name, version: row.support[index]}))
-    return {
-      browser,
-      name: browserName(browser),
-      target,
-      latestOnly: MOBILE_LATEST_ONLY.includes(browser),
-      gate: highest(runtimes.map(({name, versions}) => ({name, version: versions[index]}))),
-      nativeAll: {
-        ...highest(natives),
-        missing: natives.filter(({version}) => version === undefined).map(({name}) => name),
-      },
-    }
-  })
+  return {floor, date: baseline.date, cutoff: baseline.cutoff, rows, errors}
 }
 
 export const escapeHtml = value =>
@@ -285,34 +216,6 @@ export function renderRow(row, floor) {
       ${live}${cells}
     </tr>`,
   )
-}
-
-// "Set.prototype.union (+6)": the first check at a version, and how many more share it.
-const withMore = features => (features.length > 1 ? `${features[0]} (+${features.length - 1})` : features[0])
-
-export function renderMinimums(minimums) {
-  return minimums
-    .map(m => {
-      const target = html`${m.target}+${m.latestOnly ? html` <span class="sub">latest tracked</span>` : ''}`
-      const gate = html`${m.gate.version}+ <span class="sub">${withMore(m.gate.features)}</span>`
-      const {version, features, missing} = m.nativeAll
-      let native = html`All native`
-      if (missing.length) {
-        native = html`Needs apply()
-          <span class="sub">${missing.join(', ')} unshipped${version ? `; others ${version}+` : ''}</span>`
-      } else if (version) {
-        native = html`${version}+ <span class="sub">${withMore(features)}</span>`
-      }
-      return String(
-        html`<tr>
-          <th>${m.name}</th>
-          <td>${target}</td>
-          <td>${gate}</td>
-          <td>${native}</td>
-        </tr>`,
-      )
-    })
-    .join('\n')
 }
 
 function renderSections({rows, floor}) {
@@ -396,7 +299,6 @@ function build() {
     nav: renderNav(data.rows),
     sha: escapeHtml(commit),
     columns: floor.map(column => html`<th>${heading(column)}</th>`).join('\n'),
-    minimums: renderMinimums(data.minimums),
     sections: renderSections(data),
     assumedCount: String(assumedRows.length),
     assumedText: escapeHtml(SECTIONS.find(({id}) => id === 'assumed').text),

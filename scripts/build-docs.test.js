@@ -3,11 +3,10 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
-import {collectRows, computeMinimums, escapeHtml, renderMinimums, renderRow, vendorImports} from './build-docs.js'
-import {analyzeFeatures} from './analyze-features.js'
+import {collectRows, escapeHtml, renderRow, vendorImports} from './build-docs.js'
 
 const manifest = JSON.parse(readFileSync(new URL('./features.json', import.meta.url), 'utf8'))
-const {rows, floor, minimums} = collectRows()
+const {rows, floor} = collectRows()
 
 test('Promise.withResolvers is a reference-only assumed feature', () => {
   const row = rows.find(({id}) => id === 'promise-withresolvers')
@@ -56,128 +55,6 @@ test('floor cells show the version that shipped, n/a when it never did', () => {
   )
   assert.match(rendered, /data-supported="true"[^>]*>\s*<div>26\.2\+<\/div>/)
   assert.match(rendered, /data-supported="unknown"[^>]*>\s*<div>n\/a<\/div>/)
-})
-
-test('computeMinimums picks the highest version per browser and every feature that shares it', () => {
-  const synthetic = [
-    ['chrome', '125'],
-    ['safari', '17.5'],
-    ['firefox', '127'],
-    ['and_chr', '140'],
-    ['and_ff', '140'],
-  ]
-  const runtimes = [
-    {name: 'A', versions: ['120', '17.0', '127', '140', '140']},
-    {name: 'B', versions: ['124', '17.5', '120', '139', '140']},
-    {name: 'C', versions: ['124', '16.4', undefined, '140', '138']},
-  ]
-  const polyfilled = [
-    {name: 'requestIdleCallback', support: ['47', undefined, '55', '47', '55']},
-    {name: 'URL.parse()', support: ['126', '18.2', '126', '126', '126']},
-    {name: 'bytes()', support: ['144', '26.2', '133', '144', '133']},
-  ]
-  const [chrome, safari, firefox, andChr, andFf] = computeMinimums(synthetic, runtimes, polyfilled)
-
-  // A gate below the target, with a tie that names both features.
-  assert.deepEqual(chrome, {
-    browser: 'chrome',
-    name: 'Chrome',
-    target: '125',
-    latestOnly: false,
-    gate: {version: '124', features: ['B', 'C']},
-    nativeAll: {version: '144', features: ['bytes()'], missing: []},
-  })
-  // One polyfill never shipped: it is reported as missing and the version tracks the rest.
-  assert.deepEqual(safari.gate, {version: '17.5', features: ['B']})
-  assert.deepEqual(safari.nativeAll, {version: '26.2', features: ['bytes()'], missing: ['requestIdleCallback']})
-  // A feature that never shipped does not count toward the gate.
-  assert.deepEqual(firefox.gate, {version: '127', features: ['A']})
-  assert.deepEqual(firefox.nativeAll, {version: '133', features: ['bytes()'], missing: []})
-  assert.equal(andChr.latestOnly, true)
-  assert.equal(andFf.latestOnly, true)
-  assert.deepEqual(andChr.gate, {version: '140', features: ['A', 'C']})
-  assert.deepEqual(andFf.gate, {version: '140', features: ['A', 'B']})
-})
-
-test('computeMinimums leaves versions undefined when nothing shipped', () => {
-  const [entry] = computeMinimums(
-    [['chrome', '125']],
-    [{name: 'A', versions: [undefined]}],
-    [{name: 'p', support: [undefined]}],
-  )
-  assert.deepEqual(entry.gate, {version: undefined, features: []})
-  assert.deepEqual(entry.nativeAll, {version: undefined, features: [], missing: ['p']})
-})
-
-test('minimums has one entry per floor browser, in order, aimed at its floor version', () => {
-  assert.deepEqual(
-    minimums.map(({browser}) => browser),
-    floor.map(([browser]) => browser),
-  )
-  assert.deepEqual(
-    minimums.map(({target}) => target),
-    floor.map(([, version]) => version),
-  )
-})
-
-test("each browser's gate is the version baseSupport enforces, so a half-shipped feature never inflates it", () => {
-  const enforced = new Map(analyzeFeatures().baseSupportFloor.enforced)
-  for (const {browser, gate} of minimums) {
-    assert.equal(gate.version, enforced.get(browser), browser)
-    assert.ok(gate.features.length > 0, `${browser} has no gate feature`)
-  }
-})
-
-test('nativeAll.missing lists exactly the polyfilled rows a browser never shipped', () => {
-  const polyfilled = rows.filter(({section}) => section === 'polyfilled')
-  for (const [index, {browser, nativeAll}] of minimums.entries()) {
-    assert.deepEqual(
-      nativeAll.missing,
-      polyfilled.filter(({support}) => support[index] === undefined).map(({name}) => name),
-      browser,
-    )
-  }
-})
-
-test('renderMinimums summarizes each browser, flags latest-only ones and escapes text', () => {
-  const lt = '<'
-  const rendered = renderMinimums([
-    {
-      browser: 'and_chr',
-      name: `${lt}b>Chrome`,
-      target: '140',
-      latestOnly: true,
-      gate: {version: '140', features: ['a', 'b', 'c']},
-      nativeAll: {version: undefined, features: [], missing: []},
-    },
-    {
-      browser: 'safari',
-      name: 'Safari',
-      target: '17.5',
-      latestOnly: false,
-      gate: {version: '17.5', features: [`${lt}i>x`]},
-      nativeAll: {version: '26.2', features: ['y'], missing: ['requestIdleCallback', 'z']},
-    },
-    {
-      browser: 'chrome',
-      name: 'Chrome',
-      target: '125',
-      latestOnly: false,
-      gate: {version: '124', features: ['a']},
-      nativeAll: {version: '144', features: ['p', 'q'], missing: []},
-    },
-  ])
-  const [mobile, safari, chrome] = rendered.split('</tr>')
-  assert.match(mobile, /<th>&lt;b&gt;Chrome<\/th>/)
-  assert.match(mobile, /140\+ <span class="sub">latest tracked<\/span>/)
-  assert.match(mobile, /140\+ <span class="sub">a \(\+2\)<\/span>/)
-  assert.match(mobile, /All native/)
-  assert.doesNotMatch(chrome, /latest tracked/)
-  assert.match(safari, /&lt;i&gt;x/)
-  assert.match(safari, /Needs apply\(\)\s*<span class="sub">requestIdleCallback, z unshipped; others 26\.2\+<\/span>/)
-  assert.match(chrome, /144\+ <span class="sub">p \(\+1\)<\/span>/)
-  assert.equal(rendered.includes(`${lt}b>`), false)
-  assert.equal(rendered.includes(`${lt}i>`), false)
 })
 
 test('an assumed feature covered by a required or polyfilled row is not listed again', () => {

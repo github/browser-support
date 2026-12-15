@@ -260,51 +260,6 @@
         gap: 6px;
         color: #24292f;
       }
-      .minimums-section {
-        margin: 16px 0;
-      }
-      .minimums-section h2 {
-        font-size: 16px;
-        font-weight: 600;
-        line-height: 24px;
-        color: #24292f;
-        margin: 0 0 6px;
-      }
-      table.minimums {
-        font-size: 14px;
-        line-height: 20px;
-        border: 1px solid #d0d7de;
-        border-radius: 6px;
-        border-collapse: separate;
-        border-spacing: 0;
-        overflow: hidden;
-      }
-      .minimums th,
-      .minimums td {
-        text-align: left;
-        padding: 4px 12px;
-        border-radius: 0;
-        border-bottom: 1px solid #d8dee4;
-        color: #24292f;
-        white-space: nowrap;
-      }
-      .minimums thead th {
-        background: #f6f8fa;
-        color: #57606a;
-        font-weight: 600;
-      }
-      .minimums tbody th {
-        font-weight: 600;
-      }
-      .minimums tbody tr:last-child th,
-      .minimums tbody tr:last-child td {
-        border-bottom: 0;
-      }
-      .minimums .sub {
-        color: #57606a;
-        font-size: 12px;
-        margin-left: 4px;
-      }
       .filter-count {
         color: #57606a;
       }
@@ -392,24 +347,6 @@
         <strong class="verdict-text">Checking this browser…</strong>
         <span class="verdict-counts"></span>
       </div>
-      <section class="minimums-section" aria-labelledby="minimums-heading">
-        <h2 id="minimums-heading">Minimum versions by browser</h2>
-        <div class="table-wrap">
-          <table class="minimums">
-            <thead>
-              <tr>
-                <th>Browser</th>
-                <th>Support target</th>
-                <th><code>isSupported()</code> gate</th>
-                <th>All polyfills native</th>
-              </tr>
-            </thead>
-            <tbody>
-              {{minimums}}
-            </tbody>
-          </table>
-        </div>
-      </section>
       <nav class="section-nav" aria-label="Sections">Jump to: {{nav}}</nav>
       <div class="toolbar">
         <input type="search" id="filter" placeholder="Filter features (e.g. withResolvers, Set)..." aria-label="Filter features" />
@@ -600,10 +537,11 @@
         const [native, polyfilled, missing, unknown] = ['true', 'polyfilled', 'false', 'unknown'].map(count)
         const name = browser + ' ' + version
         let state = 'unsupported'
-        let text = name + ' is missing ' + plural(missing, 'feature') + ' (baseSupport: ' + (support.baseSupport ? 'pass' : 'fail') + ').'
+        let text =
+          name + ' fails isSupported(): missing ' + plural(missing, 'feature') + ' (baseSupport: ' + (support.baseSupport ? 'pass' : 'fail') + ').'
         if (support.isSupported() && missing === 0) {
           state = 'ok'
-          text = name + ' is supported natively.'
+          text = name + ' passes isSupported() natively.'
         } else if (support.baseSupport && missing === 0 && polyfilled > 0) {
           state = 'polyfilled'
           text = name + ' passes baseSupport and needs ' + plural(polyfilled, 'polyfill') + ' via apply().'
