@@ -94,6 +94,21 @@ jobs:
             fi
           }
 
+          # A lower-bound leak is only a warning, so handle it even when CHECK_OK=false (a gap error and a floor leak can
+          # coexist) and never block the removal below. Only close an existing issue when check:features actually printed
+          # the runtime floor line, so a crash doesn't close it. The body is static: the warning lines carry versions and
+          # features that change with the calendar, and the workflow log has them.
+          if grep -q '^warn  baseSupport runtime floor ' "$RUNNER_TEMP/check.txt"; then
+            {
+              echo "\`npm run check:features\` warns that \`baseSupport\` lets through browsers below the support target that lack a Baseline Widely Available feature. Assign this issue to Copilot to fix it, or fix it by hand: add a check for the feature to \`baseSupport\` in \`src/index.ts\` and a \`native\` entry to \`scripts/features.json\`."
+              echo
+              echo "The warning lines are in the log of the daily Sync polyfills workflow run."
+            } > "$RUNNER_TEMP/floor.md"
+            upsert "$FLOOR_TITLE" "$RUNNER_TEMP/floor.md"
+          elif grep -q '^ok    baseSupport runtime floor:' "$RUNNER_TEMP/check.txt"; then
+            upsert "$FLOOR_TITLE"
+          fi
+
           if [ "$CHECK_OK" = false ]; then
             # A missing polyfill needs writing, so report the gap for Copilot or a maintainer. Leave the removal PR alone: the codemod didn't run.
             # Only the error lines go in: the rest of the output carries the date, so it would edit the issue daily.
@@ -114,19 +129,6 @@ jobs:
           upsert "$GAP_TITLE"
           # Removal used to be an issue. Close any left over.
           upsert "$REMOVE_TITLE"
-
-          # A lower-bound leak is only a warning, so it never blocks the removal below. The body is static: the warning
-          # lines name versions and features that change with the calendar, and the workflow log has them.
-          if grep -q '^warn  baseSupport runtime floor ' "$RUNNER_TEMP/check.txt"; then
-            {
-              echo "\`npm run check:features\` warns that \`baseSupport\` lets through browsers below the support target that lack a Baseline Widely Available feature. Assign this issue to Copilot to fix it, or fix it by hand: add a check for the feature to \`baseSupport\` in \`src/index.ts\` and a \`native\` entry to \`scripts/features.json\`."
-              echo
-              echo "The warning lines are in the log of the daily Sync polyfills workflow run."
-            } > "$RUNNER_TEMP/floor.md"
-            upsert "$FLOOR_TITLE" "$RUNNER_TEMP/floor.md"
-          else
-            upsert "$FLOOR_TITLE"
-          fi
 
           gh auth setup-git
           # Read once and use for the ownership check, the tree comparison and the push lease, so all three see the same head.

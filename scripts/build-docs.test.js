@@ -26,7 +26,7 @@ test('no assumed row is live-probed and every live row has a check', () => {
 
 test('every polyfill and every native check has a row in its section', () => {
   const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8')
-  const registered = source.match(/export const polyfills = \{([^}]*)\}/)[1].match(/\w+/g)
+  const registered = source.match(/export const polyfills = \{([^}]*)\}/)[1].match(/\w+/g) ?? []
   const polyfilled = rows.filter(({section}) => section === 'polyfilled')
   assert.deepEqual(polyfilled.map(({id}) => id).sort(), [...registered].sort())
   for (const {id} of polyfilled) assert.deepEqual(rows.find(row => row.id === id).check, {kind: 'polyfill', key: id})
