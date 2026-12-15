@@ -1,0 +1,558 @@
+<!doctype html>
+<!-- Built by scripts/build-docs.js from docs/template.html. Rows are generated; do not edit them by hand. -->
+<html lang="en">
+  <head>
+    <title>GitHub Feature Support Table</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="shortcut icon" href="favicon.ico" type="image/x-icon" />
+    <style>
+      html {
+        font-family:
+          'Alliance No.1',
+          -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          Helvetica,
+          Arial,
+          sans-serif,
+          'Apple Color Emoji',
+          'Segoe UI Emoji',
+          'Segoe UI Symbol';
+        font-weight: 400;
+        line-height: 28px;
+      }
+      .container {
+        font-size: 14px;
+        line-height: 21px;
+        margin: 0 auto;
+        padding: 0 20px;
+        max-width: 1200px;
+      }
+      h1 {
+        font-size: 48px;
+        font-weight: 800;
+        font-feature-settings: 'ss02', 'ss01';
+        letter-spacing: -1.44px;
+        line-height: 52px;
+        margin-bottom: 16px;
+      }
+      p,
+      summary {
+        color: #627597;
+        font-size: 20px;
+      }
+      p.meta {
+        font-size: 14px;
+        line-height: 21px;
+        margin: 4px 0;
+      }
+      caption {
+        margin-bottom: 14px;
+        text-align: left;
+      }
+      caption p {
+        font-size: 14px;
+        line-height: 20px;
+        margin: 5px 0;
+        padding: 0;
+        display: flex;
+        align-items: center;
+      }
+      caption p span {
+        content: ' ';
+        display: inline-block;
+        text-align: center;
+        padding-top: 2px;
+        border-radius: 3px;
+        background: #dafbe1;
+        height: 18px;
+        width: 25px;
+        margin: 0 5px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      td,
+      th {
+        border: 0;
+        padding: 4px 6px;
+        border-radius: 4px;
+      }
+      th {
+        color: #57606a;
+        font-weight: 600;
+        border-bottom: 1px solid #afb8c133;
+        margin-bottom: 4px;
+      }
+      .features thead th {
+        background: #fff;
+        position: sticky;
+        top: 0;
+        z-index: 1;
+      }
+      th.your-browser {
+        color: #24292f;
+        border-bottom: 2px solid #0969da;
+      }
+      .col-kicker {
+        display: block;
+        color: #6e7781;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        line-height: 14px;
+        text-transform: uppercase;
+      }
+      .features th:first-child {
+        text-align: right;
+        padding-right: 12px;
+      }
+      .features thead th:first-child {
+        height: 55px;
+      }
+      tbody th a {
+        margin-top: 0;
+        padding: 2px 0;
+      }
+      .baseline {
+        display: block;
+        color: #57606a;
+        font-size: 12px;
+        font-weight: 400;
+        line-height: 16px;
+      }
+      .section-heading {
+        scroll-margin-top: 90px;
+      }
+      .features td {
+        text-align: center;
+      }
+      th:empty {
+        border: 0;
+      }
+      .features th[colspan] {
+        text-align: left;
+        border: 0;
+        padding-top: 32px;
+      }
+      th[colspan] h2 {
+        font-size: 20px;
+        font-weight: 600;
+        line-height: 28px;
+        color: #24292f;
+        margin: 0;
+      }
+      th[colspan] p {
+        font-size: 14px;
+        line-height: 21px;
+        font-weight: 400;
+        margin: 4px 0 0;
+      }
+      .features td div {
+        background-color: #eaeef2;
+        color: #24292f;
+        width: 68px;
+        border-radius: 6px;
+        height: 34px;
+        font-size: 13px;
+        white-space: nowrap;
+        margin: auto;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+      }
+      .features td[data-supported='true'] div,
+      caption p span {
+        background-color: #dafbe1;
+        color: #24292f;
+        font-weight: bold;
+      }
+      .features td[data-supported='false'] div,
+      caption p span.unsupported {
+        background-color: #cf222e;
+        color: white;
+        font-weight: bold;
+      }
+      .features td[data-supported='polyfilled'] div,
+      caption p span.polyfilled {
+        background-color: #ddf4ff;
+        color: #24292f;
+        font-weight: bold;
+      }
+      .features td[data-supported='unknown'] div,
+      caption p span.unknown {
+        background-color: #eaeef2;
+        color: #24292f;
+        font-weight: bold;
+      }
+      a {
+        color: rgb(9, 105, 218);
+        text-decoration: none;
+        display: block;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        margin-top: 8px;
+        font-size: 14px;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      .verdict {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 4px 16px;
+        margin: 16px 0;
+        padding: 10px 14px;
+        border: 1px solid #d0d7de;
+        border-radius: 6px;
+        background: #f6f8fa;
+        color: #24292f;
+      }
+      .verdict[data-state='ok'] {
+        background: #dafbe1;
+        border-color: #4ac26b;
+      }
+      .verdict[data-state='polyfilled'] {
+        background: #ddf4ff;
+        border-color: #54aeff;
+      }
+      .verdict[data-state='unsupported'] {
+        background: #ffebe9;
+        border-color: #ff8182;
+      }
+      .verdict-text {
+        font-weight: 600;
+      }
+      .verdict-counts {
+        color: #57606a;
+      }
+      .section-nav {
+        margin: 8px 0;
+        color: #57606a;
+      }
+      .section-nav a {
+        display: inline;
+        margin: 0;
+        padding: 0;
+      }
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 16px;
+        margin: 12px 0 8px;
+      }
+      .toolbar input[type='search'] {
+        flex: 1 1 280px;
+        max-width: 420px;
+        padding: 5px 12px;
+        border: 1px solid #d0d7de;
+        border-radius: 6px;
+        font: inherit;
+        line-height: 20px;
+      }
+      .toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: #24292f;
+      }
+      .filter-count {
+        color: #57606a;
+      }
+      .assumed-section {
+        margin: 32px 0;
+        scroll-margin-top: 24px;
+      }
+      #assumed-details {
+        border: 1px solid #d0d7de;
+        border-radius: 6px;
+        scroll-margin-top: 24px;
+      }
+      #assumed-details > summary {
+        padding: 12px 16px;
+        background: #f6f8fa;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 14px;
+        line-height: 21px;
+      }
+      #assumed-details[open] > summary {
+        border-bottom: 1px solid #d0d7de;
+        border-radius: 6px 6px 0 0;
+      }
+      #assumed-details summary h2 {
+        display: inline;
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        line-height: 24px;
+        color: #24292f;
+      }
+      .assumed-hint {
+        display: block;
+        color: #57606a;
+      }
+      .assumed-desc {
+        margin: 12px 16px 0;
+        font-size: 14px;
+        line-height: 21px;
+      }
+      #assumed-details .table-wrap {
+        padding: 0 16px 12px;
+        box-sizing: border-box;
+      }
+      #no-matches {
+        font-size: 14px;
+        text-align: center;
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+      .table-wrap {
+        width: 100%;
+      }
+      @media (max-width: 1060px) {
+        .table-wrap {
+          overflow-x: auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>GitHub Feature Support Table</h1>
+      <p>
+        The table below lists the client-side features we rely on to provide the largest and most advanced development
+        platform in the world, and where each one comes from.
+      </p>
+      <p class="meta">
+        Support target: <code>baseline widely available</code> on <time>{{date}}</time>. Features count as widely
+        available when they reached Baseline on or before <time>{{cutoff}}</time>.
+      </p>
+      <p class="meta">Floor: {{floor}}.{{floorNote}}</p>
+      <p class="meta">Built from commit <code>{{sha}}</code>. The "This browser" column tests the library built from that commit.</p>
+      <div id="verdict" class="verdict" role="status" aria-live="polite">
+        <strong class="verdict-text">Checking this browser…</strong>
+        <span class="verdict-counts"></span>
+      </div>
+      <nav class="section-nav" aria-label="Sections">Jump to: {{nav}}</nav>
+      <div class="toolbar">
+        <input type="search" id="filter" placeholder="Filter features (e.g. withResolvers, Set)..." aria-label="Filter features" />
+        <label class="toggle"><input type="checkbox" id="only-gaps" /> Only missing or polyfilled</label>
+        <span id="filter-count" class="filter-count"></span>
+      </div>
+      <div class="table-wrap" id="live-wrap">
+      <table class="features" id="live-table">
+        <caption>
+          <details open>
+            <summary>Key</summary>
+            <p><span></span>Available natively in this browser.</p>
+            <p><span class="unsupported">!</span>Not available in this browser.</p>
+            <p><span class="polyfilled">*</span>Polyfilled using this library: not available natively in this browser, or, in a floor column, added after that floor version, so the floor browser needs apply().</p>
+          </details>
+        </caption>
+        <thead>
+          <tr>
+            <th></th>
+            <th class="your-browser"><span class="col-kicker">This browser</span><span id="your-browser">...</span></th>
+            {{columns}}
+          </tr>
+        </thead>
+        <tbody>
+          {{sections}}
+        </tbody>
+      </table>
+      </div>
+      <p id="no-matches" hidden>No matching features.</p>
+      <section id="section-assumed" class="assumed-section">
+        <details id="assumed-details">
+          <summary>
+            <h2>Assumed by the support target ({{assumedCount}})</h2>
+            <span class="assumed-hint">Reference list from web-features and MDN, not checked by isSupported(). Click to expand or search above.</span>
+          </summary>
+          <p class="assumed-desc">{{assumedText}}</p>
+          <div class="table-wrap">
+            <table class="features assumed-table">
+              <thead>
+                <tr>
+                  <th></th>
+                  {{columns}}
+                </tr>
+              </thead>
+              <tbody>
+                {{assumedRows}}
+                <tr id="no-assumed-matches" hidden>
+                  <td colspan="{{assumedColspan}}">No matching assumed features.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+    </div>
+    <script>
+      function getBrowser(useragent) {
+        if ('userAgentData' in navigator) {
+          // Chrome and Edge randomize the position of the GREASE brand ("Not)A;Brand"), so drop it before picking.
+          const brands = Array.from(navigator.userAgentData.brands).filter(({brand}) => !/^Not[\W_]/i.test(brand))
+          const picked = brands.pop()
+          if (picked) return [picked.brand, picked.version]
+        }
+        const parts = useragent.split(' ')
+        let [name, version] = parts.pop().split('/')
+        if (name === 'Safari') {
+          version = parts.pop().split('/').pop()
+        }
+        return [name, version]
+      }
+      const [browser, version] = getBrowser(navigator.userAgent)
+      document.getElementById('your-browser').innerText = browser + ' ' + version
+
+      const STATUS = {
+        true: 'Available natively',
+        false: 'Not available',
+        polyfilled: 'Polyfilled by apply()',
+        unknown: 'Cannot be detected at runtime',
+      }
+      // The symbol is aria-hidden; the sr-only text is what a screen reader announces for the cell.
+      function settle(el, state, mark) {
+        el.setAttribute('data-supported', state)
+        el.querySelector('div').textContent = mark
+        el.querySelector('.sr-only').textContent = STATUS[state]
+      }
+      // A direct eval inside a function keeps the snippets' `var` declarations out of the global scope.
+      const run = code => eval(code)
+      const checks = Array.from(document.querySelectorAll('[data-code]'), el =>
+        Promise.resolve()
+          .then(() => run(el.getAttribute('data-code')))
+          .then(Boolean, () => false)
+          .then(value => (value ? settle(el, 'true', '') : settle(el, 'false', '!'))),
+      )
+
+      const filterInput = document.getElementById('filter')
+      const onlyGaps = document.getElementById('only-gaps')
+      const verdictEl = document.getElementById('verdict')
+      const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's')
+
+      // The verdict for this browser, set by the module script once every cell has settled.
+      function renderVerdict(current) {
+        if (current.state) verdictEl.setAttribute('data-state', current.state)
+        else verdictEl.removeAttribute('data-state')
+        verdictEl.querySelector('.verdict-text').textContent = current.text
+        verdictEl.querySelector('.verdict-counts').textContent = current.counts
+      }
+
+      const assumedSection = document.getElementById('section-assumed')
+      const assumedDetails = document.getElementById('assumed-details')
+      // Whether the reader opened the assumed table themselves, so a search only borrows it while a query is active.
+      let userOpenedAssumed = false
+      assumedDetails.querySelector('summary').addEventListener('click', () => {
+        userOpenedAssumed = !assumedDetails.open
+      })
+      document.querySelector('.section-nav a[href="#section-assumed"]').addEventListener('click', () => {
+        userOpenedAssumed = true
+        assumedDetails.open = true
+      })
+
+      function applyFilter() {
+        const query = filterInput.value.trim().toLowerCase()
+        const matchesQuery = row =>
+          !query || row.getAttribute('data-name').includes(query) || row.getAttribute('data-id').toLowerCase().includes(query)
+        const liveRows = document.querySelectorAll('#live-table tr[data-id]')
+        const assumedRows = document.querySelectorAll('#assumed-details tr[data-id]')
+        const visible = new Set()
+        let liveShown = 0
+        for (const row of liveRows) {
+          const state = row.querySelector('td:first-of-type').getAttribute('data-supported')
+          const matches = matchesQuery(row) && (!onlyGaps.checked || state === 'false' || state === 'polyfilled')
+          row.hidden = !matches
+          if (matches) {
+            liveShown++
+            visible.add(row.getAttribute('data-section'))
+          }
+        }
+        // Assumed rows are reference data with no live state, so "Only missing or polyfilled" hides them all.
+        let assumedShown = 0
+        for (const row of assumedRows) {
+          const matches = !onlyGaps.checked && matchesQuery(row)
+          row.hidden = !matches
+          if (matches) assumedShown++
+        }
+        for (const heading of document.querySelectorAll('.section-heading')) {
+          heading.hidden = !visible.has(heading.getAttribute('data-section'))
+        }
+        assumedSection.hidden = onlyGaps.checked
+        assumedDetails.open = (query !== '' && assumedShown > 0) || userOpenedAssumed
+        document.getElementById('no-assumed-matches').hidden = assumedShown > 0
+        document.getElementById('live-wrap').hidden = liveShown === 0
+        const shown = liveShown + assumedShown
+        document.getElementById('no-matches').hidden = shown > 0
+        document.getElementById('filter-count').textContent =
+          query || onlyGaps.checked
+            ? 'Showing ' + shown + ' of ' + (liveRows.length + (onlyGaps.checked ? 0 : assumedRows.length))
+            : ''
+      }
+
+      filterInput.addEventListener('input', applyFilter)
+      onlyGaps.addEventListener('change', applyFilter)
+      applyFilter()
+      // The module script waits on this before summarizing, and the filter re-runs once every cell has settled.
+      window.__docsChecksReady = Promise.all(checks).then(applyFilter)
+    </script>
+    <script type="module">
+      import * as support from './lib/index.js'
+      for (const el of document.querySelectorAll('[data-polyfill]')) {
+        const polyfill = support.polyfills[el.getAttribute('data-polyfill')]
+        if (!polyfill) {
+          settle(el, 'unknown', '?')
+          continue
+        }
+        let native = false
+        try {
+          native = Boolean(polyfill.isSupported())
+        } catch {
+          native = false
+        }
+        if (native) settle(el, 'true', '')
+        else settle(el, 'polyfilled', '*')
+      }
+      // No top-level await: a module that uses it fails to parse in browsers below the floor (Chrome < 89, Safari < 15),
+      // which would leave every polyfill cell and the verdict on "Checking this browser…".
+      window.__docsChecksReady.then(() => {
+        applyFilter()
+
+        const count = state => document.querySelectorAll('#live-table tr[data-id] > td:first-of-type[data-supported="' + state + '"]').length
+        const [native, polyfilled, missing, unknown] = ['true', 'polyfilled', 'false', 'unknown'].map(count)
+        const name = browser + ' ' + version
+        let state = 'unsupported'
+        let text =
+          name + ' fails isSupported(): missing ' + plural(missing, 'feature') + ' (baseSupport: ' + (support.baseSupport ? 'pass' : 'fail') + ').'
+        if (support.isSupported() && missing === 0) {
+          state = 'ok'
+          text = name + ' passes isSupported() natively.'
+        } else if (support.baseSupport && missing === 0 && polyfilled > 0) {
+          state = 'polyfilled'
+          text = name + ' passes baseSupport and needs ' + plural(polyfilled, 'polyfill') + ' via apply().'
+        }
+        renderVerdict({
+          state,
+          text,
+          counts:
+            native + ' native · ' + polyfilled + ' polyfilled · ' + missing + ' missing' + (unknown > 0 ? ' · ' + unknown + ' undetectable' : ''),
+        })
+      })
+    </script>
+  </body>
+</html>

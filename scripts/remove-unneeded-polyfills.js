@@ -1,7 +1,8 @@
 // Removes every polyfill that no browser in the browserslist target needs any more:
-// its import and registration in src/index.ts, its source and test (or npm dependency)
-// and its docs/index.html row. Its `global` check moves into `baseSupport` and its scripts/features.json entry
+// its import and registration in src/index.ts, and its source and test (or npm dependency).
+// Its `global` check moves into `baseSupport` and its scripts/features.json entry
 // becomes `native`, so the floor keeps requiring the feature. Run via `npm run sync:polyfills`.
+// The documentation site needs no edit: scripts/build-docs.js generates its rows from features.json.
 // Writes a Markdown summary to $SUMMARY_PATH (stdout when unset). Progress goes to stderr.
 // All edits are computed before any file is touched, so a missing edit site aborts without half-editing.
 import {execFileSync} from 'node:child_process'
@@ -27,7 +28,6 @@ if (!removable.length) {
 }
 
 let index = readFileSync(path('src/index.ts'), 'utf8')
-let docs = readFileSync(path('docs/index.html'), 'utf8')
 const manifest = JSON.parse(readFileSync(path('scripts/features.json'), 'utf8'))
 const removedKeys = new Set(removable.map(({feature}) => feature.polyfill))
 const files = []
@@ -54,9 +54,6 @@ for (const key of removedKeys) {
   } else {
     packages.push(spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0])
   }
-
-  // Not every polyfill has a docs row; the tempered dot keeps the match inside a single <tr>.
-  docs = docs.replace(new RegExp(`^[ \\t]*<tr>\n(?:(?!<tr)[\\s\\S])*?data-polyfill="${key}"[\\s\\S]*?</tr>\n`, 'm'), '')
 }
 
 const nextManifest = manifest.map(feature =>
@@ -77,7 +74,6 @@ if (missing.length) {
 }
 
 writeFileSync(path('src/index.ts'), index)
-writeFileSync(path('docs/index.html'), docs)
 writeFileSync(path('scripts/features.json'), `${JSON.stringify(nextManifest, null, 2)}\n`)
 for (const file of files) rmSync(path(file))
 for (const name of packages) execFileSync('npm', ['uninstall', name], {cwd: root, stdio: 'inherit'})

@@ -55,5 +55,20 @@ describe('index', () => {
         }
       })
     }
+
+    for (const name of ['ShadowRoot', 'CSSImportRule']) {
+      it(`returns false without throwing when the ${name} constructor is missing`, async () => {
+        const descriptor = Object.getOwnPropertyDescriptor(globalThis, name)
+        expect(descriptor, `${name} should exist on the test browser`).to.not.equal(undefined)
+        delete globalThis[name]
+        try {
+          const fresh = await import(`../src/index.ts?missing-constructor=${name}`)
+          expect(fresh.baseSupport).to.equal(false)
+          expect(fresh.isSupported()).to.equal(false)
+        } finally {
+          Object.defineProperty(globalThis, name, descriptor)
+        }
+      })
+    }
   })
 })
