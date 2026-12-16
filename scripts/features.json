@@ -13,6 +13,26 @@
   },
   {
     "kind": "polyfill",
+    "name": "Prioritized Task Scheduling (scheduler)",
+    "polyfill": "scheduler",
+    "bcd": [
+      "api.Scheduler",
+      "api.Scheduler.postTask",
+      "api.Scheduler.yield",
+      "api.TaskController",
+      "api.TaskController.setPriority",
+      "api.TaskSignal",
+      "api.TaskSignal.priority",
+      "api.TaskPriorityChangeEvent",
+      "api.scheduler"
+    ],
+    "global": [
+      "globalThis",
+      "scheduler"
+    ]
+  },
+  {
+    "kind": "polyfill",
     "name": "command & commandfor",
     "polyfill": "commandAndCommandFor",
     "bcd": [
@@ -34,6 +54,18 @@
     "global": [
       "Promise",
       "try"
+    ]
+  },
+  {
+    "kind": "polyfill",
+    "name": "Error.isError()",
+    "polyfill": "errorIsError",
+    "bcd": [
+      "javascript.builtins.Error.isError"
+    ],
+    "global": [
+      "Error",
+      "isError"
     ]
   },
   {
@@ -69,6 +101,24 @@
     "global": [
       "Iterator",
       "concat"
+    ]
+  },
+  {
+    "kind": "polyfill",
+    "name": "Explicit resource management",
+    "polyfill": "explicitResourceManagement",
+    "bcd": [
+      "javascript.builtins.Symbol.dispose",
+      "javascript.builtins.Symbol.asyncDispose",
+      "javascript.builtins.SuppressedError",
+      "javascript.builtins.DisposableStack",
+      "javascript.builtins.AsyncDisposableStack",
+      "javascript.builtins.Iterator.@@dispose",
+      "javascript.builtins.AsyncIterator.@@asyncDispose"
+    ],
+    "global": [
+      "globalThis",
+      "AsyncDisposableStack"
     ]
   },
   {
