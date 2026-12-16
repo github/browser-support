@@ -89,7 +89,7 @@ After `apply()`, every [Baseline Widely Available](https://web-platform-dx.githu
 
 The same command fails when a target browser lacks a feature that `baseSupport` requires. It also checks the lower bound: it computes the runtime floor `baseSupport` actually enforces, counting partial implementations where a property already exists, and warns when a detectable Baseline Widely Available feature leaks to browsers below the floor. It also warns when a polyfill is no longer needed by any target. Warnings never fail, because they follow the calendar. The browser tests fail when the polyfills listed in `scripts/features.json` differ from the ones registered in `polyfills`.
 
-Polyfills beyond that contract (`URL.parse()`, `bytes()`) are kept because developers may call them before every target browser ships them. The daily sync removes them once the floor supports them.
+Polyfills beyond that contract (`URL.parse()`, `bytes()`, `RegExp.escape()`, `Uint8Array` base64 and hex, `Map` and `WeakMap` `getOrInsert()`, `Iterator.concat()`, `ReadableStream` async iteration, `HTMLDialogElement.requestClose()`) are kept because developers may call them before every target browser ships them. The daily sync removes them once the floor supports them.
 
 Keeping the target current is automated:
 

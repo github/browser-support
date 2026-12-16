@@ -2,8 +2,14 @@ import * as requestIdleCallback from './requestidlecallback.js'
 import * as commandAndCommandFor from 'invokers-polyfill/fn'
 import * as promiseTry from './promise-try.js'
 import * as iteratorHelpers from './iterator-helpers.js'
+import * as iteratorConcat from './iterator-concat.js'
 import * as urlParse from './url-parse.js'
 import * as bytes from './bytes.js'
+import * as regexpEscape from './regexp-escape.js'
+import * as uint8ArrayBase64 from './uint8array-base64.js'
+import * as mapGetOrInsert from './map-get-or-insert.js'
+import * as readableStreamIteration from './readable-stream-iteration.js'
+import * as dialogRequestClose from './dialog-request-close.js'
 
 let supportsModalPseudo = false
 try {
@@ -76,8 +82,14 @@ export const polyfills = {
   commandAndCommandFor,
   promiseTry,
   iteratorHelpers,
+  iteratorConcat,
   urlParse,
   bytes,
+  regexpEscape,
+  uint8ArrayBase64,
+  mapGetOrInsert,
+  readableStreamIteration,
+  dialogRequestClose,
 }
 
 export function isSupported() {

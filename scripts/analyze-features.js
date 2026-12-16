@@ -17,8 +17,10 @@
 // must be supported natively in every resolved version of every target browser (not only the lowest, the floor)
 // or be listed in the `bcd` of a `polyfill` entry. CSS and HTML features are out of scope since this library cannot
 // polyfill them. Removed keys, including ones a later target version removed, and keys the floor hasn't caught up
-// with (see isRemovedAtFloor and isFloorBacked) are reported without failing. Polyfills beyond that (URL.parse, bytes)
-// stay while developers may rely on them; sync:polyfills removes them once the floor supports them.
+// with (see isRemovedAtFloor and isFloorBacked) are reported without failing. Polyfills beyond that (URL.parse, bytes,
+// RegExp.escape, Uint8Array base64/hex, Map and WeakMap getOrInsert, Iterator.concat, ReadableStream async iteration,
+// HTMLDialogElement.requestClose) stay while developers may rely on them; sync:polyfills removes them once the floor
+// supports them.
 //
 // `baseline` is the upper bound (every baseSupport check passes at the floor). `baseSupportFloor` is the lower bound:
 // baseSupport must reject versions below the floor that lack a detectable Baseline Widely Available feature. Its
