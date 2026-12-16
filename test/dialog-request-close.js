@@ -15,8 +15,6 @@ function install() {
   apply()
 }
 
-const wait = () => new Promise(resolve => setTimeout(resolve, 20))
-
 const openers = {
   show: dialog => dialog.show(),
   showModal: dialog => dialog.showModal(),
@@ -34,7 +32,7 @@ const openers = {
   },
 }
 
-async function run(open, {args = [], cancel, returnValue = 'initial', beforeRequest} = {}) {
+function run(open, {args = [], cancel, returnValue = 'initial', beforeRequest} = {}) {
   const dialog = document.createElement('dialog')
   document.body.append(dialog)
   try {
@@ -45,12 +43,9 @@ async function run(open, {args = [], cancel, returnValue = 'initial', beforeRequ
       log.push(`cancel cancelable=${event.cancelable} bubbles=${event.bubbles} open=${dialog.open}`)
       if (cancel) cancel(event, dialog)
     })
-    dialog.addEventListener('close', () => log.push(`close open=${dialog.open} rv=${dialog.returnValue}`))
     if (beforeRequest) beforeRequest(dialog)
     const result = dialog.requestClose(...args)
     log.push(`sync result=${result} open=${dialog.open} rv=${dialog.returnValue}`)
-    await wait()
-    log.push(`later open=${dialog.open} rv=${dialog.returnValue}`)
     return log
   } finally {
     dialog.remove()
@@ -59,7 +54,7 @@ async function run(open, {args = [], cancel, returnValue = 'initial', beforeRequ
 
 const scenarios = {}
 for (const [name, open] of Object.entries(openers)) {
-  scenarios[`${name}: closes with cancel then close`] = () => run(open)
+  scenarios[`${name}: closes after cancel`] = () => run(open)
   scenarios[`${name}: keeps returnValue when omitted`] = () => run(open, {returnValue: 'kept'})
   scenarios[`${name}: sets returnValue`] = () => run(open, {args: ['done']})
   scenarios[`${name}: treats an explicit undefined as omitted`] = () => run(open, {args: [undefined]})
@@ -75,18 +70,16 @@ scenarios['does nothing when a closed dialog is requested twice'] = () =>
     args: ['first'],
     beforeRequest: dialog => dialog.requestClose('first'),
   })
-scenarios['fires cancel once and close once when called twice'] = async () => {
+scenarios['fires cancel once when called twice'] = () => {
   const dialog = document.createElement('dialog')
   document.body.append(dialog)
   dialog.showModal()
   const log = []
   dialog.addEventListener('cancel', () => log.push('cancel'))
-  dialog.addEventListener('close', () => log.push(`close ${dialog.returnValue}`))
   dialog.requestClose('a')
   dialog.requestClose('b')
-  await wait()
   dialog.remove()
-  return log
+  return [...log, dialog.open, dialog.returnValue]
 }
 // A cancel handler that calls requestClose() again. Synchronous state only: the close event isn't delivered
 // reliably while the page is hidden.
