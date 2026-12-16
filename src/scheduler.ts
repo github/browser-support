@@ -11,9 +11,9 @@ const queues: Task[][][] = [
   [[], []],
   [[], []],
 ]
-// What is currently scheduled to call `flush`: nothing, an idle callback, or a message/timer.
+// What is currently scheduled to call `flush`: nothing, a background timer, or a message/timer.
 let pump = 0
-let idleId = 0
+let bgTimer: ReturnType<typeof setTimeout> | undefined
 let channel: MessageChannel | undefined
 let installedYield: unknown
 
@@ -45,16 +45,17 @@ function flush() {
 function schedule() {
   const top = queues.findIndex(([continuations, regular]) => continuations.length || regular.length)
   if (top < 0) return
-  if (top === 2 && typeof requestIdleCallback === 'function') {
+  if (top === 2) {
     if (!pump) {
       pump = 1
-      idleId = requestIdleCallback(flush)
+      // Not requestIdleCallback: browsers throttle it to ~10s in hidden tabs, even with a timeout.
+      bgTimer = setTimeout(flush, 0)
     }
     return
   }
   if (pump === 2) return
-  // A higher priority task replaces a pending idle callback.
-  if (pump === 1) cancelIdleCallback(idleId)
+  // A higher priority task replaces a pending background timer.
+  if (pump === 1) clearTimeout(bgTimer)
   pump = 2
   // MessageChannel is not subject to the ~4ms clamp that nested setTimeout calls get.
   if (typeof MessageChannel === 'function') {

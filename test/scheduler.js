@@ -2,7 +2,7 @@ import {expect} from 'chai'
 import {apply, isPolyfilled, isSupported} from '../src/scheduler.ts'
 
 const names = ['scheduler', 'Scheduler', 'TaskController', 'TaskSignal', 'TaskPriorityChangeEvent']
-const hooks = ['setTimeout', 'MessageChannel', 'requestIdleCallback', 'cancelIdleCallback']
+const hooks = ['setTimeout', 'MessageChannel']
 const nativeDescriptors = Object.fromEntries(
   [...names, ...hooks].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]),
 )
@@ -534,47 +534,46 @@ describe('scheduler', () => {
       expect(delays).to.eql([0])
     })
 
-    it('runs background tasks from requestIdleCallback', async () => {
-      const original = globalThis.requestIdleCallback
-      let calls = 0
-      globalThis.requestIdleCallback = (...args) => {
-        calls++
-        return original(...args)
+    it('runs background tasks from setTimeout(0)', async () => {
+      const original = globalThis.setTimeout
+      const delays = []
+      globalThis.setTimeout = (fn, delay, ...args) => {
+        delays.push(delay)
+        return original(fn, delay, ...args)
       }
-      await api.scheduler.postTask(() => {}, {priority: 'background'})
-      expect(calls).to.equal(1)
+      try {
+        await api.scheduler.postTask(() => {}, {priority: 'background'})
+      } finally {
+        globalThis.setTimeout = original
+      }
+      expect(delays).to.eql([0])
     })
 
-    it('replaces a pending idle callback when a higher priority task arrives', async () => {
-      const originalRequest = globalThis.requestIdleCallback
-      const originalCancel = globalThis.cancelIdleCallback
+    it('replaces a pending background timer when a higher priority task arrives', async () => {
+      const originalSet = globalThis.setTimeout
+      const originalClear = globalThis.clearTimeout
       const ids = []
       const cancelled = []
-      globalThis.requestIdleCallback = (...args) => {
-        const id = originalRequest(...args)
+      globalThis.setTimeout = (...args) => {
+        const id = originalSet(...args)
         ids.push(id)
         return id
       }
-      globalThis.cancelIdleCallback = id => {
+      globalThis.clearTimeout = id => {
         cancelled.push(id)
-        originalCancel(id)
+        originalClear(id)
       }
       const log = []
-      const background = api.scheduler.postTask(() => log.push('background'), {priority: 'background'})
-      const visible = api.scheduler.postTask(() => log.push('visible'))
-      await Promise.all([background, visible])
+      try {
+        const background = api.scheduler.postTask(() => log.push('background'), {priority: 'background'})
+        const visible = api.scheduler.postTask(() => log.push('visible'))
+        await Promise.all([background, visible])
+      } finally {
+        globalThis.setTimeout = originalSet
+        globalThis.clearTimeout = originalClear
+      }
       expect(log).to.eql(['visible', 'background'])
       expect(cancelled).to.eql([ids[0]])
-    })
-
-    it('runs background tasks without requestIdleCallback', async () => {
-      globalThis.requestIdleCallback = undefined
-      const log = []
-      await Promise.all([
-        api.scheduler.postTask(() => log.push('background'), {priority: 'background'}),
-        api.scheduler.postTask(() => log.push('visible')),
-      ])
-      expect(log).to.eql(['visible', 'background'])
     })
 
     it('keeps running queued tasks when one throws', async () => {
