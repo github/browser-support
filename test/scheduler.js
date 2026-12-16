@@ -1,0 +1,650 @@
+import {expect} from 'chai'
+import {apply, isPolyfilled, isSupported} from '../src/scheduler.ts'
+
+const names = ['scheduler', 'Scheduler', 'TaskController', 'TaskSignal', 'TaskPriorityChangeEvent']
+const hooks = ['setTimeout', 'MessageChannel', 'requestIdleCallback', 'cancelIdleCallback']
+const nativeDescriptors = Object.fromEntries(
+  [...names, ...hooks].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]),
+)
+const nativeYield = Object.getOwnPropertyDescriptor(globalThis.Scheduler.prototype, 'yield')
+const native = Object.fromEntries(names.map(name => [name, globalThis[name]]))
+const nativePostTask = native.Scheduler.prototype.postTask
+const hasTaskSignalAny = typeof native.TaskSignal.any === 'function'
+
+function restore() {
+  for (const [name, descriptor] of Object.entries(nativeDescriptors)) {
+    if (descriptor) Object.defineProperty(globalThis, name, descriptor)
+    else delete globalThis[name]
+  }
+  Object.defineProperty(native.Scheduler.prototype, 'yield', nativeYield)
+}
+
+function uninstall() {
+  for (const name of names) delete globalThis[name]
+}
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+async function logAfter(log, label, promise) {
+  log.push(`${label} ${await promise}`)
+}
+
+async function outcome(promise) {
+  try {
+    return ['fulfilled', await promise]
+  } catch (error) {
+    return ['rejected', error]
+  }
+}
+
+async function rejectionName(promise) {
+  const [state, error] = await outcome(promise)
+  return state === 'rejected' ? error.name : 'fulfilled'
+}
+
+function throwsName(fn) {
+  try {
+    fn()
+  } catch (error) {
+    return error.name
+  }
+  return 'did not throw'
+}
+
+const scenarios = {
+  'runs tasks by priority, FIFO within a priority': async ({scheduler}) => {
+    const log = []
+    const run = (name, options) => scheduler.postTask(() => log.push(name), options)
+    await Promise.all([
+      run('background', {priority: 'background'}),
+      run('visible-1'),
+      run('blocking-1', {priority: 'user-blocking'}),
+      run('visible-2', {priority: 'user-visible'}),
+      run('blocking-2', {priority: 'user-blocking'}),
+    ])
+    return log
+  },
+
+  'runs every task in its own macrotask': async ({scheduler}) => {
+    const log = []
+    await Promise.all([
+      scheduler.postTask(() => {
+        log.push('first')
+        queueMicrotask(() => log.push('microtask'))
+      }),
+      scheduler.postTask(() => log.push('second')),
+    ])
+    return log
+  },
+
+  'yield resolves in a new macrotask ahead of queued same-priority tasks': async ({scheduler}) => {
+    const log = []
+    const tasks = [
+      scheduler.postTask(() => log.push('visible')),
+      scheduler.postTask(() => log.push('blocking'), {priority: 'user-blocking'}),
+      logAfter(log, 'yield', scheduler.yield()),
+    ]
+    queueMicrotask(() => log.push('microtask'))
+    log.push('sync')
+    await Promise.all(tasks)
+    return log
+  },
+
+  'yield inside a task continues before the next queued task': async ({scheduler}) => {
+    const log = []
+    await Promise.all([
+      scheduler.postTask(async () => {
+        log.push('a1')
+        await scheduler.yield()
+        log.push('a2')
+      }),
+      scheduler.postTask(() => log.push('b')),
+    ])
+    return log
+  },
+
+  'resolves with the callback result': async ({scheduler}) => {
+    const error = new Error('boom')
+    const results = []
+    results.push(await scheduler.postTask(() => 42))
+    results.push(await scheduler.postTask(() => {}))
+    results.push(await scheduler.postTask(() => Promise.resolve('adopted')))
+    results.push(await scheduler.postTask(async () => 'async'))
+    results.push(await scheduler.postTask(() => ({then: resolve => resolve('thenable')})))
+    const [thrown, thrownError] = await outcome(
+      scheduler.postTask(() => {
+        throw error
+      }),
+    )
+    results.push(thrown, thrownError === error)
+    const [rejected, rejectedError] = await outcome(scheduler.postTask(() => Promise.reject(error)))
+    results.push(rejected, rejectedError === error)
+    return results
+  },
+
+  'runs delayed tasks after the delay and after immediate tasks': async ({scheduler}) => {
+    const log = []
+    const start = performance.now()
+    await Promise.all([
+      scheduler.postTask(() => log.push('delayed'), {delay: 50}),
+      scheduler.postTask(() => log.push('background'), {priority: 'background'}),
+      scheduler.postTask(() => log.push('immediate')),
+    ])
+    return [log, performance.now() - start >= 45]
+  },
+
+  'rejects invalid delays with TypeError': async ({scheduler}) => {
+    const results = []
+    for (const delay of [-1, NaN, Infinity, 'x']) {
+      results.push(await rejectionName(scheduler.postTask(() => {}, {delay})))
+    }
+    results.push(await scheduler.postTask(() => 'ok', {delay: '5'}))
+    return results
+  },
+
+  'rejects invalid priority, signal and callback with TypeError': async ({scheduler}) => {
+    const results = []
+    for (const options of [{priority: 'bogus'}, {signal: {}}, {signal: null}, {signal: 'abort'}]) {
+      let promise
+      const sync = throwsName(() => {
+        promise = scheduler.postTask(() => {}, options)
+      })
+      results.push([sync, await rejectionName(promise)])
+    }
+    results.push(await rejectionName(scheduler.postTask('not a function')))
+    results.push(await rejectionName(scheduler.postTask()))
+    results.push(await scheduler.postTask(() => 'null options', null))
+    return results
+  },
+
+  'does not run a task with an already aborted signal': async ({scheduler, TaskController}) => {
+    const reason = new Error('why')
+    const results = []
+    for (const controller of [new AbortController(), new TaskController()]) {
+      let ran = false
+      controller.abort(reason)
+      const [state, error] = await outcome(
+        scheduler.postTask(
+          () => {
+            ran = true
+          },
+          {signal: controller.signal},
+        ),
+      )
+      results.push(state, error === reason, ran)
+    }
+    const controller = new AbortController()
+    controller.abort()
+    const [, error] = await outcome(scheduler.postTask(() => {}, {signal: controller.signal}))
+    results.push(error.name, error === controller.signal.reason)
+    return results
+  },
+
+  'aborts a queued task': async ({scheduler, TaskController}) => {
+    const reason = new Error('why')
+    const results = []
+    for (const controller of [new AbortController(), new TaskController()]) {
+      const ran = []
+      const promise = scheduler.postTask(() => ran.push('aborted'), {signal: controller.signal})
+      const other = scheduler.postTask(() => ran.push('other'))
+      controller.abort(reason)
+      const [state, error] = await outcome(promise)
+      await other
+      await sleep(10)
+      results.push(state, error === reason, ran)
+    }
+    return results
+  },
+
+  'aborts a queued task even if an earlier abort listener stops propagation': async ({scheduler}) => {
+    const controller = new AbortController()
+    const ran = []
+    controller.signal.addEventListener('abort', event => event.stopImmediatePropagation())
+    const promise = scheduler.postTask(() => ran.push('aborted'), {signal: controller.signal})
+    controller.abort('stop')
+    const [state, reason] = await outcome(promise)
+    await sleep(10)
+    return [state, reason, ran]
+  },
+
+  'aborts a task waiting on its delay': async ({scheduler}) => {
+    const controller = new AbortController()
+    let ran = false
+    const start = performance.now()
+    const promise = scheduler.postTask(
+      () => {
+        ran = true
+      },
+      {delay: 40, signal: controller.signal},
+    )
+    await sleep(5)
+    controller.abort()
+    const [state, error] = await outcome(promise)
+    const elapsed = performance.now() - start
+    await sleep(80)
+    return [state, error.name, ran, elapsed < 35]
+  },
+
+  'ignores an abort after the task ran': async ({scheduler}) => {
+    const controller = new AbortController()
+    const value = await scheduler.postTask(() => 'done', {signal: controller.signal})
+    controller.abort()
+    return value
+  },
+
+  'uses the priority of a TaskController': async ({scheduler, TaskController}) => {
+    const log = []
+    const background = new TaskController({priority: 'background'})
+    const blocking = new TaskController({priority: 'user-blocking'})
+    await Promise.all([
+      scheduler.postTask(() => log.push('background'), {signal: background.signal}),
+      scheduler.postTask(() => log.push('visible')),
+      scheduler.postTask(() => log.push('blocking'), {signal: blocking.signal}),
+    ])
+    return log
+  },
+
+  'setPriority reorders queued tasks and fires prioritychange': async ({
+    scheduler,
+    TaskController,
+    TaskPriorityChangeEvent,
+  }) => {
+    const log = []
+    const events = []
+    const controller = new TaskController({priority: 'background'})
+    const {signal} = controller
+    signal.onprioritychange = event => {
+      events.push(['handler', event.type, event.previousPriority, event.target === signal, signal.priority])
+    }
+    signal.addEventListener('prioritychange', event => {
+      events.push([
+        'listener',
+        event instanceof TaskPriorityChangeEvent,
+        event.bubbles,
+        event.cancelable,
+        event.previousPriority,
+      ])
+    })
+    const moved = scheduler.postTask(() => log.push('moved'), {signal})
+    const visible = scheduler.postTask(() => log.push('visible'))
+    controller.setPriority('user-blocking')
+    controller.setPriority('user-blocking')
+    events.push(['after', signal.priority])
+    await Promise.all([moved, visible])
+    return [log, events]
+  },
+
+  'setPriority applies to tasks waiting on a delay': async ({scheduler, TaskController}) => {
+    const log = []
+    const controller = new TaskController({priority: 'background'})
+    const delayed = scheduler.postTask(() => log.push('delayed'), {signal: controller.signal, delay: 20})
+    controller.setPriority('user-blocking')
+    await sleep(40)
+    const visible = scheduler.postTask(() => log.push('visible'))
+    const late = scheduler.postTask(() => log.push('late'), {signal: controller.signal})
+    await Promise.all([delayed, visible, late])
+    return log
+  },
+
+  'ignores signal priority when postTask has an explicit priority': async ({scheduler, TaskController}) => {
+    const log = []
+    const controller = new TaskController({priority: 'user-blocking'})
+    const fixed = scheduler.postTask(() => log.push('fixed background'), {
+      signal: controller.signal,
+      priority: 'background',
+    })
+    const visible = scheduler.postTask(() => log.push('visible'))
+    controller.setPriority('user-blocking')
+    controller.setPriority('background')
+    controller.setPriority('user-blocking')
+    await Promise.all([fixed, visible])
+    return log
+  },
+
+  'moves queued tasks before prioritychange listeners post new tasks': async ({scheduler, TaskController}) => {
+    const log = []
+    const controller = new TaskController({priority: 'background'})
+    const tasks = []
+    controller.signal.addEventListener('prioritychange', () => {
+      tasks.push(scheduler.postTask(() => log.push('posted'), {signal: controller.signal}))
+    })
+    tasks.push(scheduler.postTask(() => log.push('queued'), {signal: controller.signal}))
+    controller.setPriority('user-blocking')
+    await Promise.all(tasks)
+    return log
+  },
+
+  'follows a plain AbortSignal at user-visible priority': async ({scheduler}) => {
+    const log = []
+    const controller = new AbortController()
+    await Promise.all([
+      scheduler.postTask(() => log.push('background'), {priority: 'background'}),
+      scheduler.postTask(() => log.push('abort signal'), {signal: controller.signal}),
+    ])
+    return log
+  },
+
+  'setPriority validates and rejects re-entrant calls': async ({TaskController}) => {
+    const controller = new TaskController()
+    const results = []
+    results.push(throwsName(() => controller.setPriority('bogus')))
+    results.push(throwsName(() => controller.setPriority()))
+    controller.signal.addEventListener('prioritychange', () => {
+      for (const priority of ['background', 'user-blocking', 'bogus']) {
+        try {
+          controller.setPriority(priority)
+          results.push('no error')
+        } catch (error) {
+          results.push([error.name, error instanceof DOMException])
+        }
+      }
+    })
+    controller.setPriority('user-blocking')
+    results.push(controller.signal.priority)
+    controller.setPriority('background')
+    results.push(controller.signal.priority)
+    return results
+  },
+
+  'TaskController and TaskSignal shape': async ({TaskController, TaskSignal, TaskPriorityChangeEvent, Scheduler}) => {
+    const controller = new TaskController()
+    const {signal} = controller
+    const tag = value => Object.prototype.toString.call(value)
+    return [
+      signal instanceof TaskSignal,
+      signal instanceof AbortSignal,
+      controller instanceof AbortController,
+      controller.signal === controller.signal,
+      signal.priority,
+      signal.onprioritychange,
+      new TaskController({priority: 'background'}).signal.priority,
+      new TaskController({priority: undefined}).signal.priority,
+      new TaskController(null).signal.priority,
+      Object.getPrototypeOf(TaskSignal) === AbortSignal,
+      Object.getPrototypeOf(TaskController) === AbortController,
+      Object.getPrototypeOf(TaskPriorityChangeEvent) === Event,
+      [Scheduler, TaskController, TaskSignal, TaskPriorityChangeEvent].map(constructor => constructor.name),
+      [Scheduler.prototype, controller, signal].map(tag),
+      tag(new TaskPriorityChangeEvent('x', {previousPriority: 'background'})),
+      Object.getOwnPropertyNames(TaskController.prototype).sort(),
+      Object.getOwnPropertyNames(TaskSignal.prototype).sort(),
+      Object.getOwnPropertyNames(Scheduler.prototype).sort(),
+    ]
+  },
+
+  'priority is read-only and onprioritychange ignores non-functions': async ({TaskController}) => {
+    const {signal} = new TaskController()
+    const assigned = throwsName(() => {
+      signal.priority = 'background'
+    })
+    signal.onprioritychange = 'text'
+    return [assigned, signal.priority, signal.onprioritychange]
+  },
+
+  'constructors validate their arguments': async ({
+    Scheduler,
+    TaskController,
+    TaskSignal,
+    TaskPriorityChangeEvent,
+    scheduler,
+  }) => {
+    const event = new TaskPriorityChangeEvent('x', {previousPriority: 'user-blocking', bubbles: true})
+    return [
+      throwsName(() => new Scheduler()),
+      throwsName(() => new TaskSignal()),
+      throwsName(() => new TaskController({priority: 'bogus'})),
+      throwsName(() => new TaskPriorityChangeEvent('x')),
+      throwsName(() => new TaskPriorityChangeEvent('x', {})),
+      throwsName(() => new TaskPriorityChangeEvent('x', {previousPriority: 'bogus'})),
+      [event.type, event.previousPriority, event.bubbles, event instanceof Event],
+      scheduler instanceof Scheduler,
+    ]
+  },
+}
+
+const anyScenarios = {
+  'TaskSignal.any follows and fixes priorities': async ({TaskController, TaskSignal}) => {
+    const source = new AbortController()
+    const controller = new TaskController({priority: 'background'})
+    const events = []
+    const fixed = TaskSignal.any([source.signal], {priority: 'user-blocking'})
+    const plain = TaskSignal.any([source.signal])
+    const following = TaskSignal.any([source.signal], {priority: controller.signal})
+    following.addEventListener('prioritychange', event => events.push([event.previousPriority, following.priority]))
+    const initial = following.priority
+    controller.setPriority('user-blocking')
+    source.abort()
+    return [
+      fixed.priority,
+      plain.priority,
+      initial,
+      following.priority,
+      events,
+      fixed.aborted,
+      fixed instanceof TaskSignal,
+      fixed instanceof AbortSignal,
+      throwsName(() => TaskSignal.any([source.signal], {priority: 'bogus'})),
+    ]
+  },
+}
+
+function sharedTests(getApi, allScenarios) {
+  for (const [name, scenario] of Object.entries(allScenarios)) {
+    it(name, async () => {
+      const expected = await scenario(native)
+      const actual = await scenario(getApi())
+      expect(actual).to.eql(expected)
+    })
+  }
+}
+
+describe('scheduler', () => {
+  afterEach(restore)
+
+  it('has standard isSupported, isPolyfilled, apply API', () => {
+    expect(isSupported).to.be.a('function')
+    expect(isPolyfilled).to.be.a('function')
+    expect(apply).to.be.a('function')
+    expect(isSupported()).to.be.a('boolean')
+    expect(isPolyfilled()).to.equal(false)
+  })
+
+  it('leaves a native implementation alone', () => {
+    expect(isSupported()).to.equal(true)
+    apply()
+    expect(isPolyfilled()).to.equal(false)
+    for (const name of names) expect(globalThis[name]).to.equal(native[name])
+    expect(native.Scheduler.prototype.postTask).to.equal(nativePostTask)
+    expect(Object.getOwnPropertyDescriptor(native.Scheduler.prototype, 'yield')).to.eql(nativeYield)
+  })
+
+  describe('full polyfill', () => {
+    let api
+
+    beforeEach(() => {
+      uninstall()
+      expect(isSupported()).to.equal(false)
+      expect(isPolyfilled()).to.equal(false)
+      apply()
+      api = Object.fromEntries(names.map(name => [name, globalThis[name]]))
+    })
+
+    it('installs the whole API', () => {
+      expect(isSupported()).to.equal(true)
+      expect(isPolyfilled()).to.equal(true)
+      for (const name of names) expect(api[name]).to.not.equal(undefined)
+      expect(api.scheduler).to.be.instanceOf(api.Scheduler)
+      expect(api.scheduler.postTask).to.be.a('function')
+      expect(api.scheduler.yield).to.be.a('function')
+      expect(api.Scheduler.prototype.postTask).to.not.equal(nativePostTask)
+    })
+
+    it('is not polyfilled once the native API is back', () => {
+      restore()
+      expect(isPolyfilled()).to.equal(false)
+    })
+
+    sharedTests(() => api, scenarios)
+    if (hasTaskSignalAny) sharedTests(() => api, anyScenarios)
+
+    it('does not use setTimeout for nested yields', async () => {
+      const original = globalThis.setTimeout
+      let calls = 0
+      globalThis.setTimeout = (...args) => {
+        calls++
+        return original(...args)
+      }
+      try {
+        for (let i = 0; i < 20; i++) await api.scheduler.yield()
+        await api.scheduler.postTask(() => {}, {priority: 'user-blocking'})
+      } finally {
+        globalThis.setTimeout = original
+      }
+      expect(calls).to.equal(0)
+    })
+
+    it('uses setTimeout only for positive delays', async () => {
+      const original = globalThis.setTimeout
+      const delays = []
+      globalThis.setTimeout = (fn, delay, ...args) => {
+        delays.push(delay)
+        return original(fn, delay, ...args)
+      }
+      try {
+        await api.scheduler.postTask(() => {}, {delay: 10})
+      } finally {
+        globalThis.setTimeout = original
+      }
+      expect(delays).to.eql([10])
+    })
+
+    it('falls back to setTimeout without MessageChannel', async () => {
+      const original = globalThis.setTimeout
+      const delays = []
+      globalThis.setTimeout = (fn, delay, ...args) => {
+        delays.push(delay)
+        return original(fn, delay, ...args)
+      }
+      globalThis.MessageChannel = undefined
+      try {
+        await api.scheduler.yield()
+      } finally {
+        globalThis.setTimeout = original
+      }
+      expect(delays).to.eql([0])
+    })
+
+    it('runs background tasks from requestIdleCallback', async () => {
+      const original = globalThis.requestIdleCallback
+      let calls = 0
+      globalThis.requestIdleCallback = (...args) => {
+        calls++
+        return original(...args)
+      }
+      await api.scheduler.postTask(() => {}, {priority: 'background'})
+      expect(calls).to.equal(1)
+    })
+
+    it('replaces a pending idle callback when a higher priority task arrives', async () => {
+      const originalRequest = globalThis.requestIdleCallback
+      const originalCancel = globalThis.cancelIdleCallback
+      const ids = []
+      const cancelled = []
+      globalThis.requestIdleCallback = (...args) => {
+        const id = originalRequest(...args)
+        ids.push(id)
+        return id
+      }
+      globalThis.cancelIdleCallback = id => {
+        cancelled.push(id)
+        originalCancel(id)
+      }
+      const log = []
+      const background = api.scheduler.postTask(() => log.push('background'), {priority: 'background'})
+      const visible = api.scheduler.postTask(() => log.push('visible'))
+      await Promise.all([background, visible])
+      expect(log).to.eql(['visible', 'background'])
+      expect(cancelled).to.eql([ids[0]])
+    })
+
+    it('runs background tasks without requestIdleCallback', async () => {
+      globalThis.requestIdleCallback = undefined
+      const log = []
+      await Promise.all([
+        api.scheduler.postTask(() => log.push('background'), {priority: 'background'}),
+        api.scheduler.postTask(() => log.push('visible')),
+      ])
+      expect(log).to.eql(['visible', 'background'])
+    })
+
+    it('keeps running queued tasks when one throws', async () => {
+      const log = []
+      const failing = api.scheduler.postTask(() => {
+        throw new Error('boom')
+      })
+      const next = api.scheduler.postTask(() => log.push('next'))
+      expect((await outcome(failing))[0]).to.equal('rejected')
+      await next
+      expect(log).to.eql(['next'])
+    })
+  })
+
+  describe('partial native support (no scheduler.yield)', () => {
+    beforeEach(() => {
+      delete native.Scheduler.prototype.yield
+      expect(isSupported()).to.equal(false)
+      expect(isPolyfilled()).to.equal(false)
+      apply()
+    })
+
+    it('only adds yield and leaves the native API alone', () => {
+      expect(isSupported()).to.equal(true)
+      expect(isPolyfilled()).to.equal(true)
+      for (const name of names) expect(globalThis[name]).to.equal(native[name])
+      expect(native.Scheduler.prototype.postTask).to.equal(nativePostTask)
+      expect(Object.getOwnPropertyDescriptor(native.Scheduler.prototype, 'yield')).to.include({
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      })
+    })
+
+    it('is not polyfilled once the native yield is back', () => {
+      restore()
+      expect(isPolyfilled()).to.equal(false)
+    })
+
+    it('yield resolves with undefined in a new macrotask', async () => {
+      const log = []
+      const promise = logAfter(log, 'yield', globalThis.scheduler.yield())
+      queueMicrotask(() => log.push('microtask'))
+      log.push('sync')
+      await promise
+      expect(log).to.eql(['sync', 'microtask', 'yield undefined'])
+    })
+
+    it('yield delegates to the native postTask at user-blocking priority', async () => {
+      const original = native.Scheduler.prototype.postTask
+      const calls = []
+      native.Scheduler.prototype.postTask = function (...args) {
+        calls.push(args[1])
+        return original.apply(this, args)
+      }
+      try {
+        await globalThis.scheduler.yield()
+      } finally {
+        native.Scheduler.prototype.postTask = original
+      }
+      expect(calls).to.eql([{priority: 'user-blocking'}])
+    })
+
+    it('yield runs ahead of user-visible tasks', async () => {
+      const log = []
+      await Promise.all([
+        globalThis.scheduler.postTask(() => log.push('task')),
+        logAfter(log, 'yield', globalThis.scheduler.yield()),
+      ])
+      expect(log).to.eql(['yield undefined', 'task'])
+    })
+  })
+})

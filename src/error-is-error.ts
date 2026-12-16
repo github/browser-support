@@ -1,0 +1,71 @@
+type IsError = (value: unknown) => boolean
+type ErrorConstructorWithIsError = ErrorConstructor & {isError?: IsError}
+
+let installed: IsError | undefined
+
+// Safari 18.4 ships Error.isError, but it returns false for DOMException (WebKit bug 292727).
+function createIsError(native: IsError | undefined): IsError {
+  const toString = Object.prototype.toString
+  const domExceptionName =
+    typeof DOMException === 'function'
+      ? Object.getOwnPropertyDescriptor(DOMException.prototype, 'name')?.get
+      : undefined
+
+  // The `name` getter brand-checks its receiver, so it throws for anything but a real DOMException.
+  const isDOMException = (value: object): boolean => {
+    try {
+      domExceptionName!.call(value)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  // There is no direct [[ErrorData]] check in JavaScript. `Object.prototype.toString` reports it as "Error", unless a
+  // `Symbol.toStringTag` overrides that, which a spoof can do as well as an Error subclass. In that case only
+  // structuredClone tells them apart, as it checks [[ErrorData]] and clones an Error but a spoof as a plain object.
+  // Limitation: a tagged value is only recognised where structuredClone exists and the Error is cloneable.
+  const hasErrorData = (value: object): boolean => {
+    // A revoked Proxy or a throwing `Symbol.toStringTag` getter makes any of these operations throw; native returns false.
+    try {
+      if (!(Symbol.toStringTag in value)) return toString.call(value) === '[object Error]'
+      // structuredClone copies the whole value, so skip it for anything that cannot be an Error (Uint8Array, Map, Blob...).
+      if (!(value instanceof Error || toString.call(value) === '[object Error]')) return false
+      return structuredClone(value) instanceof Error
+    } catch {
+      return false
+    }
+  }
+
+  // A method (rather than a function declaration) is not a constructor and is named `isError`, as the native one is.
+  return {
+    isError(value: unknown): boolean {
+      if (typeof value !== 'object' || value === null) return false
+      return (domExceptionName !== undefined && isDOMException(value)) || (native ? native(value) : hasErrorData(value))
+    },
+  }.isError
+}
+
+/*#__PURE__*/
+export function isSupported(): boolean {
+  const {isError} = Error as ErrorConstructorWithIsError
+  return typeof isError === 'function' && (typeof DOMException !== 'function' || isError(new DOMException()) === true)
+}
+
+/*#__PURE__*/
+export function isPolyfilled(): boolean {
+  return installed !== undefined && (Error as ErrorConstructorWithIsError).isError === installed
+}
+
+export function apply(): void {
+  if (!isSupported()) {
+    const native = (Error as ErrorConstructorWithIsError).isError
+    installed = createIsError(typeof native === 'function' ? native : undefined)
+    Object.defineProperty(Error, 'isError', {
+      value: installed,
+      writable: true,
+      enumerable: false,
+      configurable: true,
+    })
+  }
+}
