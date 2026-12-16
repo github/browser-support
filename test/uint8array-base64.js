@@ -220,11 +220,15 @@ describe('uint8array-base64', () => {
       }
 
       const broken = `${encoded.slice(0, 3 * 1024 * 1024)}!${encoded.slice(3 * 1024 * 1024)}`
-      const expected = new Uint8Array(bytes.length).fill(0xaa)
+      // Check the spec's prefix/suffix postcondition directly rather than comparing with native's partial buffer:
+      // V8's SIMD decoder can overwrite a byte at the error boundary on some x86_64 CPUs for multi-MiB inputs.
+      const prefixBytes = (3 * 1024 * 1024 * 3) / 4
       const actual = new Uint8Array(bytes.length).fill(0xaa)
       expect(outcome(() => poly.setFromBase64.call(actual, broken))).to.eql({error: 'SyntaxError'})
-      expect(outcome(() => native.setFromBase64.call(expected, broken))).to.eql({error: 'SyntaxError'})
-      same(actual, expected)
+      for (let i = 0; i < actual.length; i++) {
+        const want = i < prefixBytes ? bytes[i] : 0xaa
+        if (actual[i] !== want) expect.fail(`byte ${i} is ${actual[i]}, expected ${want}`)
+      }
       expect(outcome(() => poly.fromBase64(broken))).to.eql({error: 'SyntaxError'})
     })
 
