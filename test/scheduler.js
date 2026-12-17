@@ -443,6 +443,28 @@ const scenarios = {
     return log
   },
 
+  'does not treat a plain AbortSignal with a priority getter on its prototype as a TaskSignal': async ({scheduler}) => {
+    const log = []
+    let reads = 0
+    const controller = new AbortController()
+    Object.setPrototypeOf(
+      controller.signal,
+      Object.create(AbortSignal.prototype, {
+        priority: {
+          get() {
+            reads++
+            return 'background'
+          },
+        },
+      }),
+    )
+    await Promise.all([
+      scheduler.postTask(() => log.push('background'), {priority: 'background'}),
+      scheduler.postTask(() => log.push('abort signal'), {signal: controller.signal}),
+    ])
+    return [log, reads]
+  },
+
   'setPriority validates and rejects re-entrant calls': async ({TaskController}) => {
     const controller = new TaskController()
     const results = []

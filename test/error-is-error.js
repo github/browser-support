@@ -225,6 +225,8 @@ describe('error-is-error', () => {
         for (const value of [new Uint8Array(4), new Map(), new Set(), document.createElement('div')]) {
           expect(isError(value), Object.prototype.toString.call(value)).to.equal(false)
         }
+        const tagged = {[Symbol.toStringTag]: 'Data', message: 'message', name: 'notAnError'}
+        expect(isError(tagged), 'tagged plain object with own message and name').to.equal(false)
         expect(isError(new DOMException('x', 'AbortError')), 'DOMException').to.equal(true)
         withIframe(win => {
           expect(isError(new win.DOMException()), 'cross-realm DOMException').to.equal(true)
