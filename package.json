@@ -60,6 +60,9 @@
     },
     "overrides": {
         "koa": "2.16.4",
-        "eslint-plugin-escompat": "3.11.6"
+        "eslint-plugin-escompat": "3.11.6",
+        "file-entry-cache@6": {
+            "flat-cache": "5.0.0"
+        }
     }
 }
