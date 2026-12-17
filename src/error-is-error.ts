@@ -25,7 +25,9 @@ function createIsError(native: IsError | undefined): IsError {
   // `Symbol.toStringTag` overrides that, which a spoof can do as well as an Error subclass. In that case only
   // structuredClone tells them apart, as it checks [[ErrorData]] and clones an Error but a spoof as a plain object.
   // Limitation: a tagged value is only recognised where structuredClone exists and the Error is cloneable, so a tagged
-  // Error subclass with a non-cloneable property (such as a function `cause`) is reported as false.
+  // Error subclass with a non-cloneable property (such as a function `cause`) is reported as false. A tagged object
+  // whose prototype inherits `message` and `name` (an Error of another realm) is cloned too, so a large one costs a
+  // full copy.
   const hasErrorData = (value: object): boolean => {
     // A revoked Proxy or a throwing `Symbol.toStringTag` getter makes any of these operations throw; native returns false.
     try {
@@ -33,8 +35,15 @@ function createIsError(native: IsError | undefined): IsError {
       // Every DOMException is tagged, so it is recognised here and never reaches structuredClone.
       if (domExceptionName !== undefined && isDOMException(value)) return true
       // structuredClone copies the whole value, so skip it for anything that cannot be an Error (Uint8Array, Map, Blob...).
-      if (!(value instanceof Error || toString.call(value) === '[object Error]')) return false
-      return structuredClone(value) instanceof Error
+      // An Error of another realm fails `instanceof` and carries its tag, so it is only recognised by its prototype
+      // inheriting the `message` and `name` of every Error. Own properties of a tagged plain object do not count,
+      // and `in` does not run getters.
+      const proto = Object.getPrototypeOf(value)
+      const mayBeError =
+        value instanceof Error ||
+        toString.call(value) === '[object Error]' ||
+        (proto !== null && 'message' in proto && 'name' in proto)
+      return mayBeError && structuredClone(value) instanceof Error
     } catch {
       return false
     }

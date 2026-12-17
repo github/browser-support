@@ -164,7 +164,7 @@ function createImplementation(): Implementation {
             // The result of a synchronous disposer is not awaited
             const syncMethod = (value as Prototype)[dispose]
             assertCallable(syncMethod)
-            state.stack.push(() => void Reflect.apply(syncMethod as Disposal, value, []))
+            state.stack.push(async () => void Reflect.apply(syncMethod as Disposal, value, []))
           } else {
             assertCallable(method)
             state.stack.push(() => Reflect.apply(method as Disposal, value, []))
@@ -285,10 +285,10 @@ export function apply(): void {
   const registry = symbols()
   // Each piece is patched on its own, in case a browser ships some of them before the others
   if (typeof registry.dispose !== 'symbol') {
-    Object.defineProperty(Symbol, 'dispose', {value: Symbol('Symbol.dispose')})
+    Object.defineProperty(Symbol, 'dispose', {value: Symbol.for('Symbol.dispose')})
   }
   if (typeof registry.asyncDispose !== 'symbol') {
-    Object.defineProperty(Symbol, 'asyncDispose', {value: Symbol('Symbol.asyncDispose')})
+    Object.defineProperty(Symbol, 'asyncDispose', {value: Symbol.for('Symbol.asyncDispose')})
   }
   const {dispose, asyncDispose} = registry as Required<SymbolRegistry>
   const polyfill = (implementation ||= createImplementation())

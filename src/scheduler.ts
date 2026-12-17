@@ -1,8 +1,9 @@
 // https://wicg.github.io/scheduling-apis/
 const priorities = ['user-blocking', 'user-visible', 'background']
 
+// `n`: enqueue number (0 until first enqueued), kept when a task moves so FIFO order survives priority changes.
 // `a`: cancelled (skipped when dequeued), `q`: currently sitting in a queue.
-type Task = {p: number; c: number; a?: boolean; q?: boolean; t?: ReturnType<typeof setTimeout>; run(): void}
+type Task = {p: number; c: number; n: number; a?: boolean; q?: boolean; t?: ReturnType<typeof setTimeout>; run(): void}
 // `t`: callbacks that move queued tasks, `d`: callbacks that propagate to derived `TaskSignal.any` signals.
 type SignalState = {
   p: number
@@ -14,7 +15,8 @@ type SignalState = {
 }
 type Options = {priority?: unknown; delay?: unknown; signal?: unknown}
 // Head-index queue: dequeuing and cancelling are O(1) instead of shifting or splicing an array.
-type Queue = {items: Task[]; head: number}
+// `dirty`: a moved task was appended out of enqueue order, so the next dequeue sorts once.
+type Queue = {items: Task[]; head: number; dirty?: boolean}
 type Port = {ref?: () => void; unref?: () => void}
 
 // Each priority has two FIFO queues: continuations (from `yield()`) first, then regular tasks.
@@ -24,6 +26,11 @@ let pump = 0
 let bgTimer: ReturnType<typeof setTimeout> | undefined
 let channel: MessageChannel | undefined
 let installedYield: unknown
+let sequence = 0
+// Replaces a dequeued slot so the array does not keep the task and its callback alive.
+const spent: Task = {p: 0, c: 0, n: 0, a: true, run: noop}
+
+function noop() {}
 
 function parse(priority: unknown): number {
   // String() rethrows from a user toString, like WebIDL DOMString conversion, but the message must not coerce twice.
@@ -35,14 +42,28 @@ function parse(priority: unknown): number {
 
 function empty(queue: Queue): boolean {
   while (queue.head < queue.items.length && queue.items[queue.head].a) queue.head++
-  if (queue.head < queue.items.length) return false
-  queue.items.length = queue.head = 0
-  return true
+  if (queue.head === queue.items.length) {
+    queue.items.length = queue.head = 0
+    return true
+  }
+  // Once half of the array is consumed or cancelled, drop that prefix; the splice cost is paid for by the dequeues.
+  if (queue.head * 2 >= queue.items.length) {
+    queue.items.splice(0, queue.head)
+    queue.head = 0
+  }
+  return false
 }
 
 function shift(queue: Queue): Task | undefined {
   if (empty(queue)) return
-  const task = queue.items[queue.head++]
+  if (queue.dirty) {
+    queue.items = queue.items.slice(queue.head).filter(task => !task.a)
+    queue.items.sort((a, b) => a.n - b.n)
+    queue.head = 0
+    queue.dirty = false
+  }
+  const task = queue.items[queue.head]
+  queue.items[queue.head++] = spent
   task.q = false
   return task
 }
@@ -99,8 +120,26 @@ function schedule() {
 
 function enqueue(task: Task) {
   task.q = true
-  queues[task.p][task.c].items.push(task)
+  task.n ||= ++sequence
+  const queue = queues[task.p][task.c]
+  const last = queue.items[queue.items.length - 1]
+  if (last && task.n < last.n) queue.dirty = true
+  queue.items.push(task)
   schedule()
+}
+
+function cancel(task: Task) {
+  task.a = true
+  // The callback and its captures must not outlive the cancellation while the node waits in a queue.
+  task.run = noop
+}
+
+// Moves a queued task to another priority queue, keeping its enqueue number.
+function requeue(task: Task, priority: number): Task {
+  const next = {...task, p: priority}
+  cancel(task)
+  enqueue(next)
+  return next
 }
 
 function brand(constructor: {prototype: object}, name: string) {
@@ -111,15 +150,37 @@ function brand(constructor: {prototype: object}, name: string) {
 function create() {
   const states = new WeakMap<object, SignalState>()
   // The task whose callback is running synchronously, so `yield()` can inherit its priority and signal.
-  let activeTask: {p: number; source?: TaskSignal; signal?: AbortSignal} | undefined
+  let activeTask: {p: number; source?: AbortSignal; signal?: AbortSignal} | undefined
   // Sweeps the callback of a collected derived signal even if its source never changes priority. The held value
   // must not reference the derived signal, or it would never be collected.
   const cleanupRegistry =
     typeof FinalizationRegistry === 'function'
-      ? new FinalizationRegistry<{source: TaskSignal; onChange: () => void}>(({source, onChange}) => {
-          states.get(source)?.d?.delete(onChange)
+      ? new FinalizationRegistry<{source: AbortSignal; onChange: () => void}>(({source, onChange}) => {
+          unsubscribe(source, 'd', onChange)
         })
       : undefined
+  // Throws for anything that is not a platform AbortSignal, in any realm, unlike `instanceof`.
+  const abortedOf = Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'aborted')!.get!
+
+  // Priority index of a TaskSignal, or -1 for anything else. A genuine AbortSignal from another realm or polyfill
+  // copy is a TaskSignal only if its immediate prototype is tagged 'TaskSignal' by an own data property, and then
+  // the prototype's own `priority` getter is called. Other signals are never asked for their priority.
+  function priorityOf(signal: unknown): number {
+    if (typeof signal !== 'object' || signal === null) return -1
+    const state = states.get(signal)
+    if (state) return state.p
+    try {
+      abortedOf.call(signal)
+      const proto = Object.getPrototypeOf(signal)
+      const tag = proto === null ? undefined : Object.getOwnPropertyDescriptor(proto, Symbol.toStringTag)
+      if (tag?.value !== 'TaskSignal') return -1
+      const get = Object.getOwnPropertyDescriptor(proto, 'priority')?.get
+      return get ? priorities.indexOf(get.call(signal)) : -1
+    } catch {
+      // Not an AbortSignal, or a getter that rejects this receiver.
+      return -1
+    }
+  }
 
   function change(signal: TaskSignal, priority: number) {
     const state = states.get(signal)!
@@ -138,9 +199,18 @@ function create() {
     }
   }
 
-  function subscribe(source: TaskSignal, kind: 't' | 'd', callback: () => void) {
-    const state = states.get(source)!
-    ;(state[kind] ||= new Set()).add(callback)
+  // A local source moves tasks through its own callbacks, ahead of user listeners. A foreign one can only be
+  // observed through its `prioritychange` event, in listener order.
+  function subscribe(source: AbortSignal, kind: 't' | 'd', callback: () => void) {
+    const state = states.get(source)
+    if (state) (state[kind] ||= new Set()).add(callback)
+    else source.addEventListener('prioritychange', callback)
+  }
+
+  function unsubscribe(source: AbortSignal, kind: 't' | 'd', callback: () => void) {
+    const state = states.get(source)
+    if (state) state[kind]?.delete(callback)
+    else source.removeEventListener('prioritychange', callback)
   }
 
   class TaskPriorityChangeEvent extends Event {
@@ -156,8 +226,10 @@ function create() {
 
   class TaskSignal extends AbortSignal {
     static any(signals: AbortSignal[], init?: {priority?: unknown}): TaskSignal {
-      const source = init?.priority instanceof TaskSignal ? init.priority : undefined
-      const priority = source ? states.get(source)!.p : init?.priority === undefined ? 1 : parse(init.priority)
+      const given = init?.priority
+      const sourcePriority = priorityOf(given)
+      const source = sourcePriority < 0 ? undefined : (given as AbortSignal)
+      const priority = source ? sourcePriority : given === undefined ? 1 : parse(given)
       const signal = Object.setPrototypeOf(AbortSignal.any(signals), TaskSignal.prototype) as TaskSignal
       states.set(signal, {p: priority})
       if (source) {
@@ -166,8 +238,9 @@ function create() {
         const ref = new WeakRef(signal)
         const onChange = () => {
           const derived = ref.deref()
-          if (derived) change(derived, states.get(source)!.p)
-          else states.get(source)!.d!.delete(onChange)
+          if (!derived) return unsubscribe(source, 'd', onChange)
+          const next = priorityOf(source)
+          if (next >= 0) change(derived, next)
         }
         subscribe(source, 'd', onChange)
         cleanupRegistry?.register(signal, {source, onChange})
@@ -221,19 +294,18 @@ function create() {
           throw new TypeError("The 'delay' option must be between 0 and Number.MAX_SAFE_INTEGER")
         }
         const fixed = priority === undefined ? -1 : parse(priority)
-        if (signal !== undefined && !(signal instanceof AbortSignal)) {
-          throw new TypeError("The 'signal' option must be an AbortSignal")
-        }
-        if (signal?.aborted) throw signal.reason
+        // The platform validates the signal in any realm (rejecting null and look-alikes). The dependent signal is
+        // private, so user abort listeners (e.g. stopImmediatePropagation) can't hide the abort.
+        const internalSignal = signal === undefined ? undefined : AbortSignal.any([signal as AbortSignal])
+        if (internalSignal?.aborted) throw internalSignal.reason
         // An explicit priority wins over the signal; otherwise a TaskSignal's priority is followed.
-        const source = fixed < 0 && signal instanceof TaskSignal ? signal : undefined
-        // A private dependent signal, so user abort listeners (e.g. stopImmediatePropagation) can't hide the abort.
-        const internalSignal = signal && AbortSignal.any([signal])
+        const sourcePriority = fixed < 0 && signal !== undefined ? priorityOf(signal) : -1
+        const source = sourcePriority < 0 ? undefined : (signal as AbortSignal)
         const run = () => {
-          if (signal?.aborted) return onAbort()
+          if (internalSignal?.aborted) return onAbort()
           cleanup()
           const previous = activeTask
-          activeTask = {p: task.p, source, signal}
+          activeTask = {p: task.p, source, signal: internalSignal}
           try {
             resolve(callback())
           } catch (error) {
@@ -242,27 +314,23 @@ function create() {
             activeTask = previous
           }
         }
-        let task: Task = {p: fixed < 0 ? (source ? states.get(source)!.p : 1) : fixed, c: 1, run}
+        let task: Task = {p: fixed < 0 ? (source ? sourcePriority : 1) : fixed, c: 1, n: 0, run}
         const onAbort = () => {
-          task.a = true
+          cancel(task)
           clearTimeout(task.t)
           cleanup()
-          reject((signal as AbortSignal).reason)
+          reject(internalSignal!.reason)
         }
         const onChange = () => {
-          const next = states.get(source!)!.p
-          if (task.q) {
-            // Cancel the queued node and requeue at the new priority; a task still waiting on its delay just updates.
-            task.a = true
-            task = {p: next, c: 1, run}
-            enqueue(task)
-          } else {
-            task.p = next
-          }
+          const next = priorityOf(source)
+          if (next < 0 || next === task.p) return
+          // A queued task is requeued at the new priority; one still waiting on its delay just updates.
+          if (task.q) task = requeue(task, next)
+          else task.p = next
         }
         const cleanup = () => {
           internalSignal?.removeEventListener('abort', onAbort)
-          if (source) states.get(source)!.t?.delete(onChange)
+          if (source) unsubscribe(source, 't', onChange)
         }
         internalSignal?.addEventListener('abort', onAbort)
         if (source) subscribe(source, 't', onChange)
@@ -282,21 +350,19 @@ function create() {
       const source = current?.source
       if (signal?.aborted) return Promise.reject(signal.reason)
       // Read from the source so a `setPriority()` between consecutive yields carries forward.
-      const initial = source ? states.get(source)!.p : current ? current.p : 1
+      const sourced = source ? priorityOf(source) : -1
+      const initial = sourced >= 0 ? sourced : current ? current.p : 1
       return new Promise((resolve, reject) => {
-        // Private dependent signal, so an earlier listener's stopImmediatePropagation() can't hide the abort.
-        const internalSignal = signal && AbortSignal.any([signal])
         const onChange = () => {
-          task.a = true
-          task = {p: states.get(source!)!.p, c: 0, run}
-          enqueue(task)
+          const next = priorityOf(source)
+          if (next >= 0 && next !== task.p) task = requeue(task, next)
         }
         const cleanup = () => {
-          internalSignal?.removeEventListener('abort', onAbort)
-          if (source) states.get(source)!.t?.delete(onChange)
+          signal?.removeEventListener('abort', onAbort)
+          if (source) unsubscribe(source, 't', onChange)
         }
         const onAbort = () => {
-          task.a = true
+          cancel(task)
           cleanup()
           reject(signal!.reason)
         }
@@ -313,8 +379,8 @@ function create() {
             })
           }
         }
-        let task: Task = {p: initial, c: 0, run}
-        internalSignal?.addEventListener('abort', onAbort)
+        let task: Task = {p: initial, c: 0, n: 0, run}
+        signal?.addEventListener('abort', onAbort)
         if (source) subscribe(source, 't', onChange)
         enqueue(task)
       })

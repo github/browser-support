@@ -12,10 +12,12 @@ let nativeDispatchEvent: (this: unknown, event: Event) => boolean
 // A method shorthand keeps `name` and the non-constructor behaviour of the native function, even once minified.
 const methods = /*#__PURE__*/ {
   requestClose(this: HTMLDialogElement, ...args: [returnValue?: string]): void {
-    const open = openGetter.call(this)
+    // The brand check comes first, as for a native method, before the argument conversion.
+    openGetter.call(this)
     // A template literal throws for a Symbol, as the DOMString conversion does, where String() would not.
     const returnValue = args[0] === undefined ? undefined : `${args[0]}`
-    if (!open || !isConnectedGetter.call(this)) return
+    // The conversion can run script that closes or removes the dialog, so the state is read after it.
+    if (!openGetter.call(this) || !isConnectedGetter.call(this)) return
     const request = requests.get(this)
     if (request) {
       request.returnValue = returnValue

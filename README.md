@@ -91,6 +91,8 @@ The same command fails when a target browser lacks a feature that `baseSupport` 
 
 Polyfills beyond that contract (`Error.isError()`, `URL.parse()`, `bytes()`, `RegExp.escape()`, `Uint8Array` base64 and hex, `Map` and `WeakMap` `getOrInsert()`, `Iterator.concat()`, explicit resource management (`DisposableStack`), `scheduler`, `ReadableStream` async iteration, `HTMLDialogElement.requestClose()`) are kept because developers may call them before every target browser ships them. The daily sync removes them once the floor supports them.
 
+The `scheduler` polyfill has two modes. Where `postTask()` is missing, `apply()` installs the whole API (`scheduler`, `TaskController`, `TaskSignal`); its `yield()` runs ahead of regular tasks at the same priority only, and inherits the calling task's priority and abort signal across consecutive `await scheduler.yield()` calls but not after an unrelated `await`. In Chrome and Edge 125-128, which have `postTask()` but not `yield()`, `apply()` only adds a `yield()` that lacks all three (continuation preference, inherited priority, inherited abort) and leaves the native `postTask()` untouched.
+
 Keeping the target current is automated:
 
 - Dependabot bumps `@mdn/browser-compat-data`, `browserslist`, `baseline-browser-mapping` and `web-features` daily in a single PR. If the new data reveals a gap, `npm test` fails on that PR.
