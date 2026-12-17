@@ -19,11 +19,19 @@
     "type": "module",
     "main": "lib/index.js",
     "module": "lib/index.js",
+    "types": "lib/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./lib/index.d.ts",
+            "default": "./lib/index.js"
+        }
+    },
+    "sideEffects": false,
     "files": [
         "lib"
     ],
     "scripts": {
-        "build": "tsc --build",
+        "build": "tsc",
         "build:docs": "node scripts/build-docs.js",
         "check": "tsc --noEmit",
         "check:features": "node scripts/check-features.js",
@@ -41,26 +49,28 @@
     "devDependencies": {
         "@github/prettier-config": "^0.0.6",
         "@mdn/browser-compat-data": "^8.1.12",
-        "@types/node": "^20.5.7",
-        "@typescript-eslint/eslint-plugin": "^6.5.0",
-        "@typescript-eslint/parser": "^6.5.0",
-        "@web/dev-server-esbuild": "^1.0.4",
-        "@web/test-runner": "^1.0.0",
-        "baseline-browser-mapping": "^2.11.41",
+        "@types/node": "^26.6.11",
+        "@typescript-eslint/eslint-plugin": "^6.21.0",
+        "@typescript-eslint/parser": "^6.21.0",
+        "@web/dev-server-esbuild": "^2.0.1",
+        "@web/test-runner": "^1.0.1",
+        "baseline-browser-mapping": "^2.11.43",
         "browserslist": "^4.29.6",
-        "chai": "^5.2.0",
-        "eslint": "^8.48.0",
-        "eslint-plugin-github": "^4.10.0",
-        "tslib": "^2.6.2",
-        "typescript": "^5.2.2",
-        "web-features": "^3.48.0"
+        "chai": "^6.3.0",
+        "eslint": "^8.57.1",
+        "eslint-plugin-github": "^4.10.2",
+        "typescript": "^6.0.3",
+        "web-features": "^3.49.0"
     },
     "dependencies": {
-        "invokers-polyfill": "^0.5.2"
+        "invokers-polyfill": "^1.0.5"
     },
     "overrides": {
         "koa": "2.16.4",
         "eslint-plugin-escompat": "3.11.6",
+        "@typescript-eslint/typescript-estree": {
+            "minimatch": "^11.0.8"
+        },
         "file-entry-cache@6": {
             "flat-cache": "5.0.0"
         }

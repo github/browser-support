@@ -1,3 +1,4 @@
 lib/
 _site/
 node_modules/
+tsconfig.tsbuildinfo

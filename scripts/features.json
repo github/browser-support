@@ -13,6 +13,26 @@
   },
   {
     "kind": "polyfill",
+    "name": "Prioritized Task Scheduling (scheduler)",
+    "polyfill": "scheduler",
+    "bcd": [
+      "api.Scheduler",
+      "api.Scheduler.postTask",
+      "api.Scheduler.yield",
+      "api.TaskController",
+      "api.TaskController.setPriority",
+      "api.TaskSignal",
+      "api.TaskSignal.priority",
+      "api.TaskPriorityChangeEvent",
+      "api.scheduler"
+    ],
+    "global": [
+      "globalThis",
+      "scheduler"
+    ]
+  },
+  {
+    "kind": "polyfill",
     "name": "command & commandfor",
     "polyfill": "commandAndCommandFor",
     "bcd": [
@@ -34,6 +54,18 @@
     "global": [
       "Promise",
       "try"
+    ]
+  },
+  {
+    "kind": "polyfill",
+    "name": "Error.isError()",
+    "polyfill": "errorIsError",
+    "bcd": [
+      "javascript.builtins.Error.isError"
+    ],
+    "global": [
+      "Error",
+      "isError"
     ]
   },
   {
@@ -61,6 +93,36 @@
   },
   {
     "kind": "polyfill",
+    "name": "Iterator.concat()",
+    "polyfill": "iteratorConcat",
+    "bcd": [
+      "javascript.builtins.Iterator.concat"
+    ],
+    "global": [
+      "Iterator",
+      "concat"
+    ]
+  },
+  {
+    "kind": "polyfill",
+    "name": "Explicit resource management",
+    "polyfill": "explicitResourceManagement",
+    "bcd": [
+      "javascript.builtins.Symbol.dispose",
+      "javascript.builtins.Symbol.asyncDispose",
+      "javascript.builtins.SuppressedError",
+      "javascript.builtins.DisposableStack",
+      "javascript.builtins.AsyncDisposableStack",
+      "javascript.builtins.Iterator.@@dispose",
+      "javascript.builtins.AsyncIterator.@@asyncDispose"
+    ],
+    "global": [
+      "globalThis",
+      "AsyncDisposableStack"
+    ]
+  },
+  {
+    "kind": "polyfill",
     "name": "URL.parse()",
     "polyfill": "urlParse",
     "bcd": [
@@ -83,6 +145,75 @@
     "global": [
       "Blob.prototype",
       "bytes"
+    ]
+  },
+  {
+    "kind": "polyfill",
+    "name": "RegExp.escape()",
+    "polyfill": "regexpEscape",
+    "bcd": [
+      "javascript.builtins.RegExp.escape"
+    ],
+    "global": [
+      "RegExp",
+      "escape"
+    ]
+  },
+  {
+    "kind": "polyfill",
+    "name": "Uint8Array base64 and hex",
+    "polyfill": "uint8ArrayBase64",
+    "bcd": [
+      "javascript.builtins.Uint8Array.fromBase64",
+      "javascript.builtins.Uint8Array.fromHex",
+      "javascript.builtins.Uint8Array.setFromBase64",
+      "javascript.builtins.Uint8Array.setFromHex",
+      "javascript.builtins.Uint8Array.toBase64",
+      "javascript.builtins.Uint8Array.toHex"
+    ],
+    "global": [
+      "Uint8Array",
+      "fromBase64"
+    ]
+  },
+  {
+    "kind": "polyfill",
+    "name": "Map and WeakMap getOrInsert",
+    "polyfill": "mapGetOrInsert",
+    "bcd": [
+      "javascript.builtins.Map.getOrInsert",
+      "javascript.builtins.Map.getOrInsertComputed",
+      "javascript.builtins.WeakMap.getOrInsert",
+      "javascript.builtins.WeakMap.getOrInsertComputed"
+    ],
+    "global": [
+      "WeakMap.prototype",
+      "getOrInsertComputed"
+    ]
+  },
+  {
+    "kind": "polyfill",
+    "name": "ReadableStream async iteration",
+    "polyfill": "readableStreamIteration",
+    "bcd": [
+      "api.ReadableStream.@@asyncIterator",
+      "api.ReadableStream.values"
+    ],
+    "global": [
+      "ReadableStream.prototype",
+      "values"
+    ]
+  },
+  {
+    "kind": "polyfill",
+    "name": "HTMLDialogElement.requestClose()",
+    "polyfill": "dialogRequestClose",
+    "bcd": [
+      "api.HTMLDialogElement.requestClose"
+    ],
+    "global": [
+      "HTMLDialogElement.prototype",
+      "requestClose"
     ]
   },
   {

@@ -89,7 +89,9 @@ After `apply()`, every [Baseline Widely Available](https://web-platform-dx.githu
 
 The same command fails when a target browser lacks a feature that `baseSupport` requires. It also checks the lower bound: it computes the runtime floor `baseSupport` actually enforces, counting partial implementations where a property already exists, and warns when a detectable Baseline Widely Available feature leaks to browsers below the floor. It also warns when a polyfill is no longer needed by any target. Warnings never fail, because they follow the calendar. The browser tests fail when the polyfills listed in `scripts/features.json` differ from the ones registered in `polyfills`.
 
-Polyfills beyond that contract (`URL.parse()`, `bytes()`) are kept because developers may call them before every target browser ships them. The daily sync removes them once the floor supports them.
+Polyfills beyond that contract (`Error.isError()`, `URL.parse()`, `bytes()`, `RegExp.escape()`, `Uint8Array` base64 and hex, `Map` and `WeakMap` `getOrInsert()`, `Iterator.concat()`, explicit resource management (`DisposableStack`), `scheduler`, `ReadableStream` async iteration, `HTMLDialogElement.requestClose()`) are kept because developers may call them before every target browser ships them. The daily sync removes them once the floor supports them.
+
+The `scheduler` polyfill has two modes. Where `postTask()` is missing, `apply()` installs the whole API (`scheduler`, `TaskController`, `TaskSignal`); its `yield()` runs ahead of regular tasks at the same priority only, and inherits the calling task's priority and abort signal across consecutive `await scheduler.yield()` calls but not after an unrelated `await`. In Chrome and Edge 125-128, which have `postTask()` but not `yield()`, `apply()` only adds a `yield()` that lacks all three (continuation preference, inherited priority, inherited abort) and leaves the native `postTask()` untouched.
 
 Keeping the target current is automated:
 
