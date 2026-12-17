@@ -54,7 +54,7 @@ const methods = /*#__PURE__*/ {
             state.done = true
             return {value: undefined, done: true}
           }
-          const iterator = item.method.call(item.iterable)
+          const iterator = Reflect.apply(item.method, item.iterable, [])
           if (!isObject(iterator)) throw new TypeError('Iterator is not an object')
           state.inner = {iterator, next: iterator.next}
         }
@@ -82,7 +82,9 @@ const methods = /*#__PURE__*/ {
         const ret = (inner.iterator as {return?: unknown}).return
         if (ret != null) {
           if (typeof ret !== 'function') throw new TypeError('Iterator return is not a function')
-          if (!isObject(ret.call(inner.iterator))) throw new TypeError('Iterator result is not an object')
+          if (!isObject(Reflect.apply(ret, inner.iterator, []))) {
+            throw new TypeError('Iterator result is not an object')
+          }
         }
       } finally {
         state.running = false

@@ -382,6 +382,36 @@ describe('ReadableStream async iteration', () => {
     })
   }
 
+  // Tested against the polyfill only: native Chrome 159 deadlocks on this call, while Node 26 and the
+  // WHATWG Streams spec settle cleanly.
+  it('queues a return() made synchronously inside pull() behind the pending next()', async () => {
+    install()
+    const log = []
+    let returned
+    const stream = new ReadableStream(
+      {
+        pull(controller) {
+          returned = it.return('early')
+          controller.enqueue('chunk1')
+        },
+        cancel(reason) {
+          log.push(`cancel ${String(reason)}`)
+        },
+      },
+      {highWaterMark: 0},
+    )
+    const it = stream.values()
+    // Lets the stream finish starting, so that pull() runs synchronously inside next().
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const next = await settle(it.next())
+    expect([next, await settle(returned), stream.locked, log]).to.eql([
+      {value: 'chunk1', done: false},
+      {value: 'early', done: true},
+      false,
+      ['cancel early'],
+    ])
+  })
+
   it('cancels and unlocks on break', async () => {
     install()
     const log = []

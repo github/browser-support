@@ -34,16 +34,37 @@ function getState(iterator: unknown): IterState {
 // Serializes next() and return() calls like the "ongoing promise" of WebIDL async iterators.
 function enqueue(state: IterState, steps: () => Promise<IteratorResult<unknown>>): Promise<IteratorResult<unknown>> {
   const previous = state.ongoing
-  const promise = previous
-    ? (async () => {
-        try {
-          await previous
-        } catch {
-          // The failure was already reported to the caller of the earlier call.
-        }
-        return steps()
-      })()
-    : steps()
+  if (!previous) {
+    // Published before running the steps, which run synchronously (so an idle return() releases the lock at once)
+    // and may re-enter next() or return() from within a stream's pull(); those calls must queue behind this one.
+    let resolve!: (result: IteratorResult<unknown>) => void
+    let reject!: (error: unknown) => void
+    const promise = new Promise<IteratorResult<unknown>>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    state.ongoing = promise
+    const stepsPromise = steps()
+    // Awaited before the caller can react, so a settled operation no longer delays the next one.
+    void (async () => {
+      try {
+        resolve(await stepsPromise)
+      } catch (error) {
+        reject(error)
+      } finally {
+        if (state.ongoing === promise) state.ongoing = null
+      }
+    })()
+    return promise
+  }
+  const promise = (async () => {
+    try {
+      await previous
+    } catch {
+      // The failure was already reported to the caller of the earlier call.
+    }
+    return steps()
+  })()
   state.ongoing = promise
   // Awaited before the caller can react, so a settled operation no longer delays the next one.
   void (async () => {

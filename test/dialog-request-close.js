@@ -212,6 +212,59 @@ scenarios['throws a TypeError for another receiver'] = async () => {
   return names
 }
 
+scenarios['throws a TypeError for another receiver before converting the argument'] = async () => {
+  const names = []
+  for (const receiver of [{}, document.createElement('div')]) {
+    try {
+      proto.requestClose.call(receiver, {
+        toString() {
+          throw new RangeError('no string')
+        },
+      })
+    } catch (error) {
+      names.push(error.constructor.name)
+    }
+  }
+  return names
+}
+scenarios['closes a dialog from another realm'] = async () => {
+  const iframe = document.createElement('iframe')
+  document.body.append(iframe)
+  try {
+    const dialog = iframe.contentDocument.createElement('dialog')
+    iframe.contentDocument.body.append(dialog)
+    dialog.show()
+    const log = []
+    dialog.addEventListener('cancel', event => log.push(`cancel cancelable=${event.cancelable}`))
+    const result = proto.requestClose.call(dialog, 'x')
+    log.push(`result=${result} open=${dialog.open} rv=${dialog.returnValue}`)
+    return log
+  } finally {
+    iframe.remove()
+  }
+}
+scenarios['ignores overridden dispatchEvent and close on the instance'] = async () => {
+  const log = []
+  for (const override of ['close', 'dispatchEvent', 'both', 'close inside cancel']) {
+    const dialog = document.createElement('dialog')
+    document.body.append(dialog)
+    try {
+      dialog.showModal()
+      dialog.addEventListener('cancel', () => {
+        log.push(`${override}: cancel`)
+        if (override === 'close inside cancel') dialog.close = () => {}
+      })
+      if (override === 'close' || override === 'both') dialog.close = () => {}
+      if (override === 'dispatchEvent' || override === 'both') dialog.dispatchEvent = () => false
+      dialog.requestClose('x')
+      log.push(`${override}: open=${dialog.open} rv=${dialog.returnValue}`)
+    } finally {
+      dialog.remove()
+    }
+  }
+  return log
+}
+
 describe('HTMLDialogElement.prototype.requestClose', () => {
   afterEach(restore)
 

@@ -18,8 +18,10 @@ let channel: MessageChannel | undefined
 let installedYield: unknown
 
 function parse(priority: unknown): number {
-  const index = priorities.indexOf(String(priority))
-  if (index < 0) throw new TypeError(`The provided value '${String(priority)}' is not a valid enum value`)
+  // String() rethrows from a user toString, like WebIDL DOMString conversion, but the message must not coerce twice.
+  const name = String(priority)
+  const index = priorities.indexOf(name)
+  if (index < 0) throw new TypeError(`The provided value '${name}' is not a valid enum value`)
   return index
 }
 
@@ -119,7 +121,17 @@ function create() {
       const priority = source ? states.get(source)!.p : init?.priority === undefined ? 1 : parse(init.priority)
       const signal = Object.setPrototypeOf(AbortSignal.any(signals), TaskSignal.prototype) as TaskSignal
       states.set(signal, {p: priority})
-      if (source) subscribe(source, () => change(signal, states.get(source)!.p))
+      if (source) {
+        // Native keeps following the source even after the derived signal aborts, so the subscription is
+        // weak instead: an unreachable derived signal is collected and its callback drops itself.
+        const ref = new WeakRef(signal)
+        const onChange = () => {
+          const derived = ref.deref()
+          if (derived) change(derived, states.get(source)!.p)
+          else states.get(source)!.s!.delete(onChange)
+        }
+        subscribe(source, onChange)
+      }
       return signal
     }
     get priority(): string {

@@ -66,11 +66,11 @@ function createImplementation(): Implementation {
     return state
   }
   const assertCallable = (onDispose: unknown) => {
-    if (typeof onDispose !== 'function') throw new TypeError(`${String(onDispose)} is not a function`)
+    if (typeof onDispose !== 'function') throw new TypeError('onDispose is not a function')
   }
   const assertObject = (value: unknown) => {
     if ((typeof value !== 'object' && typeof value !== 'function') || value === null) {
-      throw new TypeError(`${String(value)} is not an object`)
+      throw new TypeError('The value is not an object')
     }
   }
   // The error thrown later during disposal wraps the one thrown earlier.

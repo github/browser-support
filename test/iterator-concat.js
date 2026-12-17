@@ -178,6 +178,29 @@ const scenarios = {
     const it = concat(iterable)
     return it.next()
   },
+  'calls @@iterator and return without using their own call property': concat => {
+    const log = []
+    const bare = fn => Object.setPrototypeOf(fn, null)
+    const shadowed = fn => Object.defineProperty(fn, 'call', {value: () => 'shadowed'})
+    const results = []
+    for (const wrap of [bare, shadowed]) {
+      const iterable = {
+        [Symbol.iterator]: wrap(function () {
+          log.push('open')
+          return {
+            next: () => ({value: 1, done: false}),
+            return: wrap(function () {
+              log.push('return')
+              return {}
+            }),
+          }
+        }),
+      }
+      const it = concat(iterable)
+      results.push(it.next(), it.return())
+    }
+    return [results, log]
+  },
   'treats an inner null return as absent': concat => {
     const it = concat({[Symbol.iterator]: () => ({next: () => ({value: 1, done: false}), return: null})})
     it.next()

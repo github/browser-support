@@ -426,6 +426,30 @@ const anyScenarios = {
       throwsName(() => TaskSignal.any([source.signal], {priority: 'bogus'})),
     ]
   },
+  'TaskSignal.any keeps following its source after aborting': async ({TaskController, TaskSignal}) => {
+    const source = new AbortController()
+    const controller = new TaskController({priority: 'background'})
+    const events = []
+    const derived = TaskSignal.any([source.signal], {priority: controller.signal})
+    derived.addEventListener('prioritychange', event => events.push([event.previousPriority, derived.priority]))
+    source.abort()
+    controller.setPriority('user-blocking')
+    const late = TaskSignal.any([source.signal], {priority: controller.signal})
+    controller.setPriority('user-visible')
+    return [derived.aborted, derived.priority, events, late.aborted, late.priority]
+  },
+  'TaskSignal.any converts priority like a DOMString': async ({TaskSignal}) => {
+    const hostile = {
+      toString() {
+        throw new RangeError('coerced')
+      },
+    }
+    return [
+      throwsName(() => TaskSignal.any([], {priority: Symbol('s')})),
+      throwsName(() => TaskSignal.any([], {priority: hostile})),
+      throwsName(() => TaskSignal.any([], {priority: {toString: () => 'user-visible'}})),
+    ]
+  },
 }
 
 function sharedTests(getApi, allScenarios) {
@@ -486,6 +510,23 @@ describe('scheduler', () => {
 
     sharedTests(() => api, scenarios)
     if (hasTaskSignalAny) sharedTests(() => api, anyScenarios)
+
+    // Runs even where the browser has no native TaskSignal.any to compare against.
+    it('implements TaskSignal.any without a native counterpart', async () => {
+      const keepsFollowing = anyScenarios['TaskSignal.any keeps following its source after aborting']
+      const conversion = anyScenarios['TaskSignal.any converts priority like a DOMString']
+      expect(await keepsFollowing(api)).to.eql([
+        true,
+        'user-visible',
+        [
+          ['background', 'user-blocking'],
+          ['user-blocking', 'user-visible'],
+        ],
+        true,
+        'user-visible',
+      ])
+      expect(await conversion(api)).to.eql(['TypeError', 'RangeError', 'did not throw'])
+    })
 
     it('does not use setTimeout for nested yields', async () => {
       const original = globalThis.setTimeout

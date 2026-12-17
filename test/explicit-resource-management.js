@@ -311,6 +311,17 @@ describe('explicit-resource-management', () => {
       }
     })
 
+    it('does not coerce a non-function to a string in adopt and defer', () => {
+      const stack = new DisposableStack()
+      const hostile = {
+        toString() {
+          throw new RangeError('coerced')
+        },
+      }
+      expect(() => stack.adopt(1, hostile)).to.throw(TypeError)
+      expect(() => stack.defer(hostile)).to.throw(TypeError)
+    })
+
     it('throws a ReferenceError once disposed or moved', () => {
       for (const consume of [stack => stack.dispose(), stack => stack.move()]) {
         const stack = new DisposableStack()
@@ -473,6 +484,17 @@ describe('explicit-resource-management', () => {
       ]) {
         expect(() => stack.use(value), String(typeof value)).to.throw(TypeError)
       }
+    })
+
+    it('does not coerce a non-function to a string in adopt and defer', () => {
+      const stack = new AsyncDisposableStack()
+      const hostile = {
+        toString() {
+          throw new RangeError('coerced')
+        },
+      }
+      expect(() => stack.adopt(1, hostile)).to.throw(TypeError)
+      expect(() => stack.defer(hostile)).to.throw(TypeError)
     })
 
     it('chains errors with the later error as `error` and the earlier as `suppressed`', async () => {
