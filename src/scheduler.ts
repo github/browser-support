@@ -1,16 +1,24 @@
 // https://wicg.github.io/scheduling-apis/
 const priorities = ['user-blocking', 'user-visible', 'background']
 
-type Task = {p: number; c: number; t?: ReturnType<typeof setTimeout>; run(): void}
-type SignalState = {p: number; f?: boolean; h?: unknown; l?: boolean; s?: Set<() => void>}
+// `a`: cancelled (skipped when dequeued), `q`: currently sitting in a queue.
+type Task = {p: number; c: number; a?: boolean; q?: boolean; t?: ReturnType<typeof setTimeout>; run(): void}
+// `t`: callbacks that move queued tasks, `d`: callbacks that propagate to derived `TaskSignal.any` signals.
+type SignalState = {
+  p: number
+  f?: boolean
+  h?: unknown
+  l?: boolean
+  t?: Set<() => void>
+  d?: Set<() => void>
+}
 type Options = {priority?: unknown; delay?: unknown; signal?: unknown}
+// Head-index queue: dequeuing and cancelling are O(1) instead of shifting or splicing an array.
+type Queue = {items: Task[]; head: number}
+type Port = {ref?: () => void; unref?: () => void}
 
 // Each priority has two FIFO queues: continuations (from `yield()`) first, then regular tasks.
-const queues: Task[][][] = [
-  [[], []],
-  [[], []],
-  [[], []],
-]
+const queues: Queue[][] = [0, 1, 2].map(() => [0, 1].map(() => ({items: [], head: 0})))
 // What is currently scheduled to call `flush`: nothing, a background timer, or a message/timer.
 let pump = 0
 let bgTimer: ReturnType<typeof setTimeout> | undefined
@@ -25,28 +33,45 @@ function parse(priority: unknown): number {
   return index
 }
 
-function unqueue(task: Task): boolean {
-  const queue = queues[task.p][task.c]
-  const index = queue.indexOf(task)
-  if (index >= 0) queue.splice(index, 1)
-  return index >= 0
+function empty(queue: Queue): boolean {
+  while (queue.head < queue.items.length && queue.items[queue.head].a) queue.head++
+  if (queue.head < queue.items.length) return false
+  queue.items.length = queue.head = 0
+  return true
+}
+
+function shift(queue: Queue): Task | undefined {
+  if (empty(queue)) return
+  const task = queue.items[queue.head++]
+  task.q = false
+  return task
+}
+
+// Port ref/unref only exist in Node, where an idle channel would otherwise keep the process alive.
+function refPorts(on: boolean) {
+  if (!channel) return
+  for (const port of [channel.port1, channel.port2] as Port[]) port[on ? 'ref' : 'unref']?.()
+}
+
+function topPriority(): number {
+  return queues.findIndex(([continuations, regular]) => !(empty(continuations) && empty(regular)))
 }
 
 function flush() {
+  const viaMessage = pump === 2
   pump = 0
-  for (const [continuations, regular] of queues) {
-    const task = continuations.shift() || regular.shift()
-    if (task) {
-      task.run()
-      break
-    }
+  const top = topPriority()
+  // The higher priority work this message was posted for is gone (aborted), so leave background work to its timer.
+  if (top >= 0 && !(top === 2 && viaMessage)) {
+    const [continuations, regular] = queues[top]
+    ;(shift(continuations) || shift(regular))!.run()
   }
   schedule()
 }
 
 function schedule() {
-  const top = queues.findIndex(([continuations, regular]) => continuations.length || regular.length)
-  if (top < 0) return
+  const top = topPriority()
+  if (top < 0) return refPorts(false)
   if (top === 2) {
     if (!pump) {
       pump = 1
@@ -65,6 +90,7 @@ function schedule() {
       channel = new MessageChannel()
       channel.port1.onmessage = flush
     }
+    refPorts(true)
     channel.port2.postMessage(null)
   } else {
     setTimeout(flush, 0)
@@ -72,7 +98,8 @@ function schedule() {
 }
 
 function enqueue(task: Task) {
-  queues[task.p][task.c].push(task)
+  task.q = true
+  queues[task.p][task.c].items.push(task)
   schedule()
 }
 
@@ -83,6 +110,8 @@ function brand(constructor: {prototype: object}, name: string) {
 
 function create() {
   const states = new WeakMap<object, SignalState>()
+  // The task whose callback is running synchronously, so `yield()` can inherit its priority and signal.
+  let activeTask: {p: number; signal?: AbortSignal} | undefined
 
   function change(signal: TaskSignal, priority: number) {
     const state = states.get(signal)!
@@ -91,17 +120,19 @@ function create() {
     state.p = priority
     state.f = true
     try {
-      // Internal subscribers move queued tasks before user listeners can post new ones, keeping FIFO order.
-      for (const callback of state.s ?? []) callback()
+      // Queued tasks move before user listeners can post new ones, keeping FIFO order.
+      for (const callback of state.t ?? []) callback()
       signal.dispatchEvent(new TaskPriorityChangeEvent('prioritychange', {previousPriority}))
+      // Derived signals are updated after the source's own event, like native.
+      for (const callback of state.d ?? []) callback()
     } finally {
       state.f = false
     }
   }
 
-  function subscribe(source: TaskSignal, callback: () => void) {
+  function subscribe(source: TaskSignal, kind: 't' | 'd', callback: () => void) {
     const state = states.get(source)!
-    ;(state.s ||= new Set()).add(callback)
+    ;(state[kind] ||= new Set()).add(callback)
   }
 
   class TaskPriorityChangeEvent extends Event {
@@ -128,9 +159,9 @@ function create() {
         const onChange = () => {
           const derived = ref.deref()
           if (derived) change(derived, states.get(source)!.p)
-          else states.get(source)!.s!.delete(onChange)
+          else states.get(source)!.d!.delete(onChange)
         }
-        subscribe(source, onChange)
+        subscribe(source, 'd', onChange)
       }
       return signal
     }
@@ -173,8 +204,13 @@ function create() {
       return new Promise((resolve, reject) => {
         if (typeof callback !== 'function') throw new TypeError('The callback provided is not a function')
         const {delay = 0, priority, signal} = options ?? {}
-        const ms = Number(delay)
-        if (!(ms >= 0 && ms !== Infinity)) throw new TypeError("The 'delay' option must be a non-negative number")
+        // WebIDL [EnforceRange] unsigned long long: fractions truncate toward zero, out-of-range values throw.
+        const raw = Number(delay)
+        if (!Number.isFinite(raw)) throw new TypeError("The 'delay' option must be a finite number")
+        const ms = Math.trunc(raw)
+        if (ms < 0 || ms > Number.MAX_SAFE_INTEGER) {
+          throw new TypeError("The 'delay' option must be between 0 and Number.MAX_SAFE_INTEGER")
+        }
         const fixed = priority === undefined ? -1 : parse(priority)
         if (signal !== undefined && !(signal instanceof AbortSignal)) {
           throw new TypeError("The 'signal' option must be an AbortSignal")
@@ -184,36 +220,43 @@ function create() {
         const source = fixed < 0 && signal instanceof TaskSignal ? signal : undefined
         // A private dependent signal, so user abort listeners (e.g. stopImmediatePropagation) can't hide the abort.
         const internalSignal = signal && AbortSignal.any([signal])
-        const task: Task = {
-          p: fixed < 0 ? (source ? states.get(source)!.p : 1) : fixed,
-          c: 1,
-          run() {
-            if (signal?.aborted) return onAbort()
-            cleanup()
-            try {
-              resolve(callback())
-            } catch (error) {
-              reject(error)
-            }
-          },
+        const run = () => {
+          if (signal?.aborted) return onAbort()
+          cleanup()
+          const previous = activeTask
+          activeTask = {p: task.p, signal}
+          try {
+            resolve(callback())
+          } catch (error) {
+            reject(error)
+          } finally {
+            activeTask = previous
+          }
         }
+        let task: Task = {p: fixed < 0 ? (source ? states.get(source)!.p : 1) : fixed, c: 1, run}
         const onAbort = () => {
-          unqueue(task)
+          task.a = true
           clearTimeout(task.t)
           cleanup()
           reject((signal as AbortSignal).reason)
         }
         const onChange = () => {
-          const queued = unqueue(task)
-          task.p = states.get(source!)!.p
-          if (queued) enqueue(task)
+          const next = states.get(source!)!.p
+          if (task.q) {
+            // Cancel the queued node and requeue at the new priority; a task still waiting on its delay just updates.
+            task.a = true
+            task = {p: next, c: 1, run}
+            enqueue(task)
+          } else {
+            task.p = next
+          }
         }
         const cleanup = () => {
           internalSignal?.removeEventListener('abort', onAbort)
-          if (source) states.get(source)!.s?.delete(onChange)
+          if (source) states.get(source)!.t?.delete(onChange)
         }
         internalSignal?.addEventListener('abort', onAbort)
-        if (source) subscribe(source, onChange)
+        if (source) subscribe(source, 't', onChange)
         if (ms > 0) {
           // Larger delays would overflow setTimeout and fire immediately.
           task.t = setTimeout(enqueue, Math.min(ms, 2 ** 31 - 1), task)
@@ -223,7 +266,29 @@ function create() {
       })
     }
     yield(): Promise<void> {
-      return new Promise(resolve => enqueue({p: 1, c: 0, run: () => resolve()}))
+      // Without AsyncContext this only inherits for a synchronous call inside a `postTask` callback,
+      // not after an unrelated `await`.
+      const current = activeTask
+      const signal = current?.signal
+      if (signal?.aborted) return Promise.reject(signal.reason)
+      return new Promise((resolve, reject) => {
+        // Private dependent signal, so an earlier listener's stopImmediatePropagation() can't hide the abort.
+        const internalSignal = signal && AbortSignal.any([signal])
+        const onAbort = () => {
+          task.a = true
+          reject(signal!.reason)
+        }
+        const task: Task = {
+          p: current ? current.p : 1,
+          c: 0,
+          run() {
+            internalSignal?.removeEventListener('abort', onAbort)
+            resolve()
+          },
+        }
+        internalSignal?.addEventListener('abort', onAbort)
+        enqueue(task)
+      })
     }
   }
 
@@ -245,7 +310,7 @@ function create() {
 // Chrome 94-128 shipped postTask without yield, so only the missing method is added.
 const methods = /*#__PURE__*/ {
   yield(this: Scheduler): Promise<void> {
-    return this.postTask(() => {}, {priority: 'user-blocking'})
+    return this.postTask(() => {}, {priority: 'user-visible'})
   },
 }
 

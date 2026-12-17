@@ -209,7 +209,7 @@ describe('error-is-error', () => {
       })
     })
 
-    it('does not structuredClone values that cannot be errors', () => {
+    it('does not structuredClone values that cannot be errors, or DOMException', () => {
       const isError = polyfilled()
       const original = globalThis.structuredClone
       let cloneCalls = 0
@@ -221,11 +221,42 @@ describe('error-is-error', () => {
         for (const value of [new Uint8Array(4), new Map(), new Set(), document.createElement('div')]) {
           expect(isError(value), Object.prototype.toString.call(value)).to.equal(false)
         }
+        expect(isError(new DOMException('x', 'AbortError')), 'DOMException').to.equal(true)
+        withIframe(win => {
+          expect(isError(new win.DOMException()), 'cross-realm DOMException').to.equal(true)
+        })
+        expect(isError(new Error()), 'Error').to.equal(true)
+        expect(isError({}), 'plain object').to.equal(false)
       } finally {
         globalThis.structuredClone = original
       }
       expect(cloneCalls).to.equal(0)
     })
+
+    for (const [mode, getIsError] of [
+      ['without a native implementation', polyfilled],
+      [
+        'with a partial native implementation (Safari 18.4)',
+        () => {
+          Object.defineProperty(Error, 'isError', {value: partialNative(), writable: true, configurable: true})
+          apply()
+          return Error.isError
+        },
+      ],
+    ]) {
+      it(`handles Error, {}, DOMException and their spoofs ${mode}`, () => {
+        const isError = getIsError()
+        expect(isError(new Error()), 'Error').to.equal(true)
+        expect(isError({}), '{}').to.equal(false)
+        expect(isError(new DOMException()), 'DOMException').to.equal(true)
+        expect(isError(Object.create(DOMException.prototype)), 'Object.create(DOMException.prototype)').to.equal(false)
+        expect(isError({[Symbol.toStringTag]: 'DOMException'}), 'spoofed tag').to.equal(false)
+        withIframe(win => {
+          expect(isError(new win.DOMException()), 'cross-realm DOMException').to.equal(true)
+          expect(isError(Object.create(win.DOMException.prototype)), 'cross-realm Object.create').to.equal(false)
+        })
+      })
+    }
 
     it('returns false for a revoked Proxy and a throwing Symbol.toStringTag getter', () => {
       const isError = polyfilled()

@@ -11,6 +11,17 @@ let getTag: (this: unknown) => unknown
 let keys: (this: unknown) => unknown
 let getLength: (this: unknown) => number
 
+// Built on first use so that merely importing this module does no work.
+let hexTable: string[] | undefined
+
+function getHexTable(): string[] {
+  if (!hexTable) {
+    hexTable = []
+    for (let i = 0; i < 256; i++) hexTable.push((i + 256).toString(16).slice(1))
+  }
+  return hexTable
+}
+
 function getOptions(options: unknown): Options {
   if (options === undefined) return {}
   if ((typeof options !== 'object' || options === null) && typeof options !== 'function') {
@@ -177,9 +188,10 @@ const prototype = {
   toHex(this: unknown): string {
     const array = validate(this)
     validateBuffer(array)
+    const hex = getHexTable()
     let result = ''
     const length = getLength.call(array)
-    for (let i = 0; i < length; i++) result += (array[i]! + 256).toString(16).slice(1)
+    for (let i = 0; i < length; i++) result += hex[array[i]!]!
     return result
   },
   setFromBase64(this: unknown, string: unknown, options: unknown = undefined): {read: number; written: number} {
@@ -215,6 +227,7 @@ export function isPolyfilled(): boolean {
 }
 
 export function apply(): void {
+  if (isSupported()) return
   const typedArray = Object.getPrototypeOf(Uint8Array.prototype) as {keys: () => unknown}
   getTag = Object.getOwnPropertyDescriptor(typedArray, Symbol.toStringTag)!.get!
   getLength = Object.getOwnPropertyDescriptor(typedArray, 'length')!.get! as typeof getLength

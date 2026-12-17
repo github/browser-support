@@ -103,6 +103,42 @@ const scenarios = {
     return log
   },
 
+  'yield inside a task inherits its priority': async ({scheduler}) => {
+    const log = []
+    await Promise.all([
+      scheduler.postTask(
+        async () => {
+          log.push('blocking-1')
+          await scheduler.yield()
+          log.push('blocking-1 resumed')
+        },
+        {priority: 'user-blocking'},
+      ),
+      scheduler.postTask(() => log.push('visible')),
+      scheduler.postTask(() => log.push('blocking-2'), {priority: 'user-blocking'}),
+      scheduler.postTask(() => log.push('background'), {priority: 'background'}),
+    ])
+    return log
+  },
+
+  'yield inside a task inherits its abort signal': async ({scheduler, TaskController}) => {
+    const reason = new Error('why')
+    const results = []
+    for (const controller of [new AbortController(), new TaskController()]) {
+      let yielded
+      await scheduler.postTask(
+        () => {
+          yielded = scheduler.yield()
+        },
+        {signal: controller.signal},
+      )
+      controller.abort(reason)
+      const [state, error] = await outcome(yielded)
+      results.push(state, error === reason)
+    }
+    return results
+  },
+
   'resolves with the callback result': async ({scheduler}) => {
     const error = new Error('boom')
     const results = []
@@ -139,6 +175,22 @@ const scenarios = {
       results.push(await rejectionName(scheduler.postTask(() => {}, {delay})))
     }
     results.push(await scheduler.postTask(() => 'ok', {delay: '5'}))
+    return results
+  },
+
+  'coerces delay like [EnforceRange] unsigned long long': async ({scheduler}) => {
+    const results = []
+    const reason = new Error('aborted')
+    for (const delay of [-0.5, 0.5, -1, 1e20, 2 ** 53, -Infinity]) {
+      results.push(await rejectionName(scheduler.postTask(() => {}, {delay})))
+    }
+    // An aborted signal ends the largest valid delay immediately; it only matters that the delay was accepted.
+    const controller = new AbortController()
+    controller.abort(reason)
+    const [state, error] = await outcome(
+      scheduler.postTask(() => {}, {delay: Number.MAX_SAFE_INTEGER, signal: controller.signal}),
+    )
+    results.push(state, error === reason)
     return results
   },
 
@@ -438,6 +490,18 @@ const anyScenarios = {
     controller.setPriority('user-visible')
     return [derived.aborted, derived.priority, events, late.aborted, late.priority]
   },
+  'TaskSignal.any dispatches prioritychange on the source before the derived signal': async ({
+    TaskController,
+    TaskSignal,
+  }) => {
+    const controller = new TaskController()
+    const derived = TaskSignal.any([], {priority: controller.signal})
+    const order = []
+    derived.addEventListener('prioritychange', () => order.push('derived'))
+    controller.signal.addEventListener('prioritychange', () => order.push('source'))
+    controller.setPriority('background')
+    return order
+  },
   'TaskSignal.any converts priority like a DOMString': async ({TaskSignal}) => {
     const hostile = {
       toString() {
@@ -526,6 +590,8 @@ describe('scheduler', () => {
         'user-visible',
       ])
       expect(await conversion(api)).to.eql(['TypeError', 'RangeError', 'did not throw'])
+      const order = anyScenarios['TaskSignal.any dispatches prioritychange on the source before the derived signal']
+      expect(await order(api)).to.eql(['source', 'derived'])
     })
 
     it('does not use setTimeout for nested yields', async () => {
@@ -559,6 +625,22 @@ describe('scheduler', () => {
       expect(delays).to.eql([10])
     })
 
+    it('does not use setTimeout for fractional delays that truncate to zero', async () => {
+      const original = globalThis.setTimeout
+      let calls = 0
+      globalThis.setTimeout = (...args) => {
+        calls++
+        return original(...args)
+      }
+      try {
+        await api.scheduler.postTask(() => {}, {delay: 0.5})
+        await api.scheduler.postTask(() => {}, {delay: -0.5})
+      } finally {
+        globalThis.setTimeout = original
+      }
+      expect(calls).to.equal(0)
+    })
+
     it('falls back to setTimeout without MessageChannel', async () => {
       const original = globalThis.setTimeout
       const delays = []
@@ -587,6 +669,27 @@ describe('scheduler', () => {
       } finally {
         globalThis.setTimeout = original
       }
+      expect(delays).to.eql([0])
+    })
+
+    it('runs a background task from setTimeout(0) when the higher priority task was aborted', async () => {
+      const original = globalThis.setTimeout
+      const delays = []
+      globalThis.setTimeout = (fn, delay, ...args) => {
+        delays.push(delay)
+        return original(fn, delay, ...args)
+      }
+      const log = []
+      try {
+        const controller = new AbortController()
+        const aborted = outcome(api.scheduler.postTask(() => log.push('aborted'), {signal: controller.signal}))
+        controller.abort()
+        const background = api.scheduler.postTask(() => log.push('background'), {priority: 'background'})
+        await Promise.all([aborted, background])
+      } finally {
+        globalThis.setTimeout = original
+      }
+      expect(log).to.eql(['background'])
       expect(delays).to.eql([0])
     })
 
@@ -663,7 +766,7 @@ describe('scheduler', () => {
       expect(log).to.eql(['sync', 'microtask', 'yield undefined'])
     })
 
-    it('yield delegates to the native postTask at user-blocking priority', async () => {
+    it('yield delegates to the native postTask at user-visible priority', async () => {
       const original = native.Scheduler.prototype.postTask
       const calls = []
       native.Scheduler.prototype.postTask = function (...args) {
@@ -675,16 +778,18 @@ describe('scheduler', () => {
       } finally {
         native.Scheduler.prototype.postTask = original
       }
-      expect(calls).to.eql([{priority: 'user-blocking'}])
+      expect(calls).to.eql([{priority: 'user-visible'}])
     })
 
-    it('yield runs ahead of user-visible tasks', async () => {
+    it('yield runs in order with user-visible tasks and behind user-blocking tasks', async () => {
       const log = []
       await Promise.all([
         globalThis.scheduler.postTask(() => log.push('task')),
         logAfter(log, 'yield', globalThis.scheduler.yield()),
+        globalThis.scheduler.postTask(() => log.push('blocking'), {priority: 'user-blocking'}),
+        globalThis.scheduler.postTask(() => log.push('background'), {priority: 'background'}),
       ])
-      expect(log).to.eql(['yield undefined', 'task'])
+      expect(log).to.eql(['blocking', 'task', 'yield undefined', 'background'])
     })
   })
 })

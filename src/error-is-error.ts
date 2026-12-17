@@ -24,11 +24,14 @@ function createIsError(native: IsError | undefined): IsError {
   // There is no direct [[ErrorData]] check in JavaScript. `Object.prototype.toString` reports it as "Error", unless a
   // `Symbol.toStringTag` overrides that, which a spoof can do as well as an Error subclass. In that case only
   // structuredClone tells them apart, as it checks [[ErrorData]] and clones an Error but a spoof as a plain object.
-  // Limitation: a tagged value is only recognised where structuredClone exists and the Error is cloneable.
+  // Limitation: a tagged value is only recognised where structuredClone exists and the Error is cloneable, so a tagged
+  // Error subclass with a non-cloneable property (such as a function `cause`) is reported as false.
   const hasErrorData = (value: object): boolean => {
     // A revoked Proxy or a throwing `Symbol.toStringTag` getter makes any of these operations throw; native returns false.
     try {
       if (!(Symbol.toStringTag in value)) return toString.call(value) === '[object Error]'
+      // Every DOMException is tagged, so it is recognised here and never reaches structuredClone.
+      if (domExceptionName !== undefined && isDOMException(value)) return true
       // structuredClone copies the whole value, so skip it for anything that cannot be an Error (Uint8Array, Map, Blob...).
       if (!(value instanceof Error || toString.call(value) === '[object Error]')) return false
       return structuredClone(value) instanceof Error
@@ -41,7 +44,14 @@ function createIsError(native: IsError | undefined): IsError {
   return {
     isError(value: unknown): boolean {
       if (typeof value !== 'object' || value === null) return false
-      return (domExceptionName !== undefined && isDOMException(value)) || (native ? native(value) : hasErrorData(value))
+      if (!native) return hasErrorData(value)
+      if (native(value)) return true
+      // Only a tagged value can be a DOMException, so an untagged `{}` skips the throwing brand check.
+      try {
+        return domExceptionName !== undefined && Symbol.toStringTag in value && isDOMException(value)
+      } catch {
+        return false
+      }
     },
   }.isError
 }

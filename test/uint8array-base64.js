@@ -130,6 +130,35 @@ describe('uint8array-base64', () => {
       for (const name of protoNames) expect(Uint8Array.prototype[name]).to.equal(native[name])
       expect(isPolyfilled()).to.equal(false)
     })
+
+    it('returns before looking up %TypedArray%.prototype when every method exists', () => {
+      removeAll()
+      for (const name of staticNames) Object.defineProperty(Uint8Array, name, {value() {}, configurable: true})
+      for (const name of protoNames) Object.defineProperty(Uint8Array.prototype, name, {value() {}, configurable: true})
+      const {getPrototypeOf, getOwnPropertyDescriptor} = Object
+      let lookups = 0
+      Object.getPrototypeOf = (...args) => {
+        lookups++
+        return getPrototypeOf(...args)
+      }
+      Object.getOwnPropertyDescriptor = (...args) => {
+        lookups++
+        return getOwnPropertyDescriptor(...args)
+      }
+      try {
+        apply()
+      } finally {
+        Object.getPrototypeOf = getPrototypeOf
+        Object.getOwnPropertyDescriptor = getOwnPropertyDescriptor
+      }
+      expect(lookups).to.equal(0)
+    })
+
+    it('encodes every byte value to hex', () => {
+      const all = Uint8Array.from({length: 256}, (_, i) => i)
+      const expected = Array.from(all, i => i.toString(16).padStart(2, '0')).join('')
+      expect(polyfilled().toHex.call(all)).to.equal(expected)
+    })
   })
 
   describe('function shape', () => {
