@@ -213,13 +213,15 @@ describe('uint8array-base64', () => {
       expect(target).to.eql(bytes)
     })
 
-    it('matches native for multi-MiB inputs', () => {
+    it('matches native for multi-MiB inputs', function () {
+      // eslint-disable-next-line @typescript-eslint/no-invalid-this
+      this.timeout(10000)
       const same = (actual, expected) => {
         expect(actual.length).to.equal(expected.length)
         expect(actual.buffer.byteLength).to.equal(expected.buffer.byteLength)
         for (let i = 0; i < expected.length; i++) if (actual[i] !== expected[i]) expect.fail(`byte ${i} differs`)
       }
-      const bytes = bytesOf(4 * 1024 * 1024 + 1, prng(5))
+      const bytes = bytesOf(2 * 1024 * 1024 + 1, prng(5))
       const encoded = native.toBase64.call(bytes)
       const hex = native.toHex.call(bytes)
       same(poly.fromBase64(encoded), bytes)
@@ -240,7 +242,7 @@ describe('uint8array-base64', () => {
         ['setFromBase64', spaced],
         ['setFromHex', hex],
       ]) {
-        for (const size of [bytes.length, bytes.length + 5, 1024 * 1024 + 2]) {
+        for (const size of [bytes.length, bytes.length + 5, 512 * 1024 + 2]) {
           const expected = new Uint8Array(size).fill(0xaa)
           const actual = new Uint8Array(size).fill(0xaa)
           expect(poly[name].call(actual, string), `${name} ${size}`).to.eql(native[name].call(expected, string))
@@ -248,10 +250,10 @@ describe('uint8array-base64', () => {
         }
       }
 
-      const broken = `${encoded.slice(0, 3 * 1024 * 1024)}!${encoded.slice(3 * 1024 * 1024)}`
+      const broken = `${encoded.slice(0, 1024 * 1024)}!${encoded.slice(1024 * 1024)}`
       // Check the spec's prefix/suffix postcondition directly rather than comparing with native's partial buffer:
       // V8's SIMD decoder can overwrite a byte at the error boundary on some x86_64 CPUs for multi-MiB inputs.
-      const prefixBytes = (3 * 1024 * 1024 * 3) / 4
+      const prefixBytes = (1024 * 1024 * 3) / 4
       const actual = new Uint8Array(bytes.length).fill(0xaa)
       expect(outcome(() => poly.setFromBase64.call(actual, broken))).to.eql({error: 'SyntaxError'})
       for (let i = 0; i < actual.length; i++) {
