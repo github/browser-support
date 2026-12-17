@@ -111,7 +111,7 @@ function brand(constructor: {prototype: object}, name: string) {
 function create() {
   const states = new WeakMap<object, SignalState>()
   // The task whose callback is running synchronously, so `yield()` can inherit its priority and signal.
-  let activeTask: {p: number; signal?: AbortSignal} | undefined
+  let activeTask: {p: number; source?: TaskSignal; signal?: AbortSignal} | undefined
 
   function change(signal: TaskSignal, priority: number) {
     const state = states.get(signal)!
@@ -224,7 +224,7 @@ function create() {
           if (signal?.aborted) return onAbort()
           cleanup()
           const previous = activeTask
-          activeTask = {p: task.p, signal}
+          activeTask = {p: task.p, source, signal}
           try {
             resolve(callback())
           } catch (error) {
@@ -266,27 +266,47 @@ function create() {
       })
     }
     yield(): Promise<void> {
-      // Without AsyncContext this only inherits for a synchronous call inside a `postTask` callback,
-      // not after an unrelated `await`.
+      // Without AsyncContext this inherits for a synchronous call inside a `postTask` callback and for the
+      // continuation of each consecutive `await scheduler.yield()` in a loop, but not after an unrelated `await`.
       const current = activeTask
       const signal = current?.signal
+      const source = current?.source
       if (signal?.aborted) return Promise.reject(signal.reason)
+      // Read from the source so a `setPriority()` between consecutive yields carries forward.
+      const initial = source ? states.get(source)!.p : current ? current.p : 1
       return new Promise((resolve, reject) => {
         // Private dependent signal, so an earlier listener's stopImmediatePropagation() can't hide the abort.
         const internalSignal = signal && AbortSignal.any([signal])
+        const onChange = () => {
+          task.a = true
+          task = {p: states.get(source!)!.p, c: 0, run}
+          enqueue(task)
+        }
+        const cleanup = () => {
+          internalSignal?.removeEventListener('abort', onAbort)
+          if (source) states.get(source)!.t?.delete(onChange)
+        }
         const onAbort = () => {
           task.a = true
+          cleanup()
           reject(signal!.reason)
         }
-        const task: Task = {
-          p: current ? current.p : 1,
-          c: 0,
-          run() {
-            internalSignal?.removeEventListener('abort', onAbort)
-            resolve()
-          },
+        const run = () => {
+          if (signal?.aborted) return onAbort()
+          cleanup()
+          activeTask = current
+          resolve()
+          // Reaction jobs from `resolve()` are queued before this microtask, so the immediate continuation
+          // inherits `current` while later unrelated awaits or macrotasks do not.
+          if (current) {
+            queueMicrotask(() => {
+              if (activeTask === current) activeTask = undefined
+            })
+          }
         }
+        let task: Task = {p: initial, c: 0, run}
         internalSignal?.addEventListener('abort', onAbort)
+        if (source) subscribe(source, 't', onChange)
         enqueue(task)
       })
     }

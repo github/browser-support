@@ -139,6 +139,73 @@ const scenarios = {
     return results
   },
 
+  'second await scheduler.yield() aborts when the TaskController aborts after the first yield': async ({
+    scheduler,
+    TaskController,
+  }) => {
+    const log = []
+    const tc = new TaskController()
+    await scheduler.postTask(
+      async () => {
+        try {
+          log.push('1')
+          await scheduler.yield()
+          log.push('2')
+          tc.abort('stop-2')
+          await scheduler.yield()
+          log.push('3')
+        } catch (error) {
+          log.push(`caught:${error}`)
+        }
+      },
+      {signal: tc.signal},
+    )
+    return log
+  },
+
+  'second await scheduler.yield() in a background task yields to a newly posted user-visible task': async ({
+    scheduler,
+  }) => {
+    const log = []
+    let visible
+    await scheduler.postTask(
+      async () => {
+        log.push('bg-1')
+        await scheduler.yield()
+        log.push('bg-2')
+        visible = scheduler.postTask(() => log.push('visible'), {priority: 'user-visible'})
+        await scheduler.yield()
+        log.push('bg-3')
+      },
+      {priority: 'background'},
+    )
+    await visible
+    return log
+  },
+
+  'setPriority() between the first and second yield carries into the second yield': async ({
+    scheduler,
+    TaskController,
+  }) => {
+    const log = []
+    const tc = new TaskController({priority: 'background'})
+    let visible
+    await scheduler.postTask(
+      async () => {
+        log.push('t-1')
+        await scheduler.yield()
+        log.push('t-2')
+        tc.setPriority('user-blocking')
+        visible = scheduler.postTask(() => log.push('visible'), {priority: 'user-visible'})
+        await scheduler.yield()
+        log.push('t-3')
+      },
+      {signal: tc.signal},
+    )
+    await visible
+    return log
+  },
+
   'resolves with the callback result': async ({scheduler}) => {
     const error = new Error('boom')
     const results = []
@@ -592,6 +659,46 @@ describe('scheduler', () => {
       expect(await conversion(api)).to.eql(['TypeError', 'RangeError', 'did not throw'])
       const order = anyScenarios['TaskSignal.any dispatches prioritychange on the source before the derived signal']
       expect(await order(api)).to.eql(['source', 'derived'])
+    })
+
+    // Native Chrome has AsyncContext across setTimeout, so this is not compared against it.
+    it('does not leak the task context past an unrelated macrotask await', async () => {
+      const log = []
+      const tc = new api.TaskController()
+      await api.scheduler.postTask(
+        async () => {
+          await new Promise(resolve => setTimeout(resolve, 0))
+          tc.abort('after-timeout')
+          try {
+            await api.scheduler.yield()
+            log.push('ran')
+          } catch (error) {
+            log.push(`caught:${error}`)
+          }
+        },
+        {signal: tc.signal},
+      )
+      expect(log).to.eql(['ran'])
+    })
+
+    it('does not leak the task context past an unrelated microtask await after a yield', async () => {
+      const log = []
+      const tc = new api.TaskController()
+      await api.scheduler.postTask(
+        async () => {
+          await api.scheduler.yield()
+          await Promise.resolve()
+          tc.abort('after-microtask')
+          try {
+            await api.scheduler.yield()
+            log.push('ran')
+          } catch (error) {
+            log.push(`caught:${error}`)
+          }
+        },
+        {signal: tc.signal},
+      )
+      expect(log).to.eql(['ran'])
     })
 
     it('does not use setTimeout for nested yields', async () => {
