@@ -206,6 +206,10 @@ describe('error-is-error', () => {
           false,
         )
         expect(isError({[win.Symbol.toStringTag]: 'Error'}), 'spoof').to.equal(false)
+        const tag = {[Symbol.toStringTag]: 'Other'}
+        expect(isError(Object.assign(new win.Error(), tag)), 'tagged Error').to.equal(true)
+        expect(isError(Object.assign(new win.Object(), tag)), 'tagged plain object').to.equal(false)
+        expect(isError(Object.assign(Object.create(win.Error.prototype), tag)), 'tagged lookalike').to.equal(false)
       })
     })
 

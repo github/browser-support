@@ -205,6 +205,32 @@ for (const [argName, makeArg] of Object.entries(badArguments)) {
     }
   }
 }
+// The argument is converted before the dialog's state is read, so a toString() with side effects decides the outcome.
+for (const [name, open, convert] of [
+  ['opens a closed dialog', null, dialog => dialog.showModal()],
+  ['closes an open dialog', dialog => dialog.showModal(), dialog => dialog.close('from toString')],
+]) {
+  scenarios[`a toString that ${name} is seen by requestClose`] = async () => {
+    const dialog = document.createElement('dialog')
+    document.body.append(dialog)
+    try {
+      if (open) open(dialog)
+      dialog.returnValue = 'initial'
+      const log = []
+      dialog.addEventListener('cancel', () => log.push('cancel'))
+      dialog.requestClose({
+        toString() {
+          convert(dialog)
+          return 'converted'
+        },
+      })
+      log.push(`open=${dialog.open} rv=${dialog.returnValue}`)
+      return log
+    } finally {
+      dialog.remove()
+    }
+  }
+}
 scenarios['converts the argument once, before cancel'] = async () => {
   const dialog = document.createElement('dialog')
   document.body.append(dialog)

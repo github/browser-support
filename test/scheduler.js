@@ -583,6 +583,30 @@ const anyScenarios = {
   },
 }
 
+// A same-origin iframe; when polyfilled, its module script drops the native API and applies the polyfill
+// before the iframe's load event fires.
+async function withFrame(polyfilled, fn) {
+  const iframe = document.createElement('iframe')
+  try {
+    const loaded = new Promise(resolve => iframe.addEventListener('load', resolve, {once: true}))
+    if (polyfilled) {
+      const url = JSON.stringify(new URL('../src/scheduler.ts', import.meta.url).href)
+      // eslint-disable-next-line github/unescaped-html-literal
+      iframe.srcdoc = `<script type="module">
+        import {apply} from ${url}
+        for (const name of ${JSON.stringify(names)}) delete globalThis[name]
+        apply()
+      </script>`
+    }
+    document.body.append(iframe)
+    await loaded
+    if (polyfilled) expect(iframe.contentWindow.TaskController.toString()).to.not.include('[native code]')
+    return await fn(iframe.contentWindow)
+  } finally {
+    iframe.remove()
+  }
+}
+
 function sharedTests(getApi, allScenarios) {
   for (const [name, scenario] of Object.entries(allScenarios)) {
     it(name, async () => {
@@ -641,6 +665,49 @@ describe('scheduler', () => {
 
     sharedTests(() => api, scenarios)
     if (hasTaskSignalAny) sharedTests(() => api, anyScenarios)
+
+    // Posting order decides ties after a priority change, so the expected order is hard-coded for both.
+    it('keeps FIFO order when older and newer tasks share a priority after a change', async () => {
+      for (const [impl, {scheduler, TaskController}] of Object.entries({native, polyfill: api})) {
+        const log = []
+        const older = new TaskController({priority: 'background'})
+        const post = (name, signal) => scheduler.postTask(() => log.push(name), {signal})
+        const tasks = [post('A1', older.signal), post('B1'), post('A2', older.signal), post('B2')]
+        older.setPriority('user-visible')
+        await Promise.all(tasks)
+        expect(log, impl).to.eql(['A1', 'B1', 'A2', 'B2'])
+      }
+    })
+
+    it('rejects a task aborted through an AbortController from another realm', async () => {
+      await withFrame(false, async win => {
+        const reason = new Error('why')
+        const controller = new win.AbortController()
+        const log = []
+        const aborted = api.scheduler.postTask(() => log.push('aborted'), {signal: controller.signal})
+        const later = api.scheduler.postTask(() => log.push('later'))
+        controller.abort(reason)
+        expect(await outcome(aborted)).to.eql(['rejected', reason])
+        await later
+        expect(log).to.eql(['later'])
+      })
+    })
+
+    for (const kind of ['native', 'polyfilled']) {
+      it(`follows priority changes from a ${kind} iframe TaskController in postTask and TaskSignal.any`, async () => {
+        await withFrame(kind === 'polyfilled', async win => {
+          const log = []
+          const controller = new win.TaskController({priority: 'background'})
+          const derived = api.TaskSignal.any([], {priority: controller.signal})
+          const post = (name, signal) => api.scheduler.postTask(() => log.push(name), {signal})
+          const tasks = [post('visible'), post('direct', controller.signal), post('derived', derived)]
+          controller.setPriority('user-blocking')
+          expect(derived.priority).to.equal('user-blocking')
+          await Promise.all(tasks)
+          expect(log).to.eql(['direct', 'derived', 'visible'])
+        })
+      })
+    }
 
     // Runs even where the browser has no native TaskSignal.any to compare against.
     it('implements TaskSignal.any without a native counterpart', async () => {

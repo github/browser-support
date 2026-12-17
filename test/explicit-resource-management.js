@@ -928,6 +928,21 @@ describe('explicit-resource-management', () => {
       return results
     })
 
+    same('AsyncDisposableStack with a throwing Symbol.dispose after an earlier deferred disposer', async impl => {
+      const log = []
+      const stack = new impl.AsyncDisposableStack()
+      stack.defer(() => log.push('earlier'))
+      stack.use({
+        [Symbol.dispose]() {
+          log.push('throwing')
+          throw new RangeError('sync')
+        },
+      })
+      const promise = stack.disposeAsync()
+      log.push('returned')
+      return [await outcomeAsync(() => promise, impl), log]
+    })
+
     same('AsyncDisposableStack microtask timing', async impl => {
       const results = []
       const scenarios = {
