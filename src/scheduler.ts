@@ -112,6 +112,14 @@ function create() {
   const states = new WeakMap<object, SignalState>()
   // The task whose callback is running synchronously, so `yield()` can inherit its priority and signal.
   let activeTask: {p: number; source?: TaskSignal; signal?: AbortSignal} | undefined
+  // Sweeps the callback of a collected derived signal even if its source never changes priority. The held value
+  // must not reference the derived signal, or it would never be collected.
+  const cleanupRegistry =
+    typeof FinalizationRegistry === 'function'
+      ? new FinalizationRegistry<{source: TaskSignal; onChange: () => void}>(({source, onChange}) => {
+          states.get(source)?.d?.delete(onChange)
+        })
+      : undefined
 
   function change(signal: TaskSignal, priority: number) {
     const state = states.get(signal)!
@@ -162,6 +170,7 @@ function create() {
           else states.get(source)!.d!.delete(onChange)
         }
         subscribe(source, 'd', onChange)
+        cleanupRegistry?.register(signal, {source, onChange})
       }
       return signal
     }

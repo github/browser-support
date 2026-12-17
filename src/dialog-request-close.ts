@@ -5,6 +5,7 @@ const requests = /*#__PURE__*/ new WeakMap<HTMLDialogElement, {returnValue?: str
 // Captured by apply() rather than at import time. Used instead of `this` methods so that overrides on the
 // instance cannot suppress the cancel event or the close, and the getter also accepts dialogs of other realms.
 let openGetter: (this: unknown) => boolean
+let isConnectedGetter: (this: unknown) => boolean
 let nativeClose: (this: unknown, returnValue?: string) => void
 let nativeDispatchEvent: (this: unknown, event: Event) => boolean
 
@@ -14,7 +15,7 @@ const methods = /*#__PURE__*/ {
     const open = openGetter.call(this)
     // A template literal throws for a Symbol, as the DOMString conversion does, where String() would not.
     const returnValue = args[0] === undefined ? undefined : `${args[0]}`
-    if (!open) return
+    if (!open || !isConnectedGetter.call(this)) return
     const request = requests.get(this)
     if (request) {
       request.returnValue = returnValue
@@ -26,7 +27,8 @@ const methods = /*#__PURE__*/ {
     // no user activation. That state is not observable from script, so the event is always cancelable.
     const proceed = nativeDispatchEvent.call(this, new Event('cancel', {cancelable: true}))
     requests.delete(this)
-    if (proceed) nativeClose.call(this, current.returnValue)
+    // A cancel handler may have closed or removed the dialog, which must not be closed again.
+    if (proceed && openGetter.call(this) && isConnectedGetter.call(this)) nativeClose.call(this, current.returnValue)
   },
 }
 const requestClose = methods.requestClose
@@ -54,6 +56,9 @@ export function apply(): void {
   const proto = getDialogPrototype()
   if (!proto || isSupported()) return
   openGetter = (Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'open') as {get: typeof openGetter}).get
+  isConnectedGetter = (
+    Object.getOwnPropertyDescriptor(Node.prototype, 'isConnected') as {get: typeof isConnectedGetter}
+  ).get
   nativeClose = HTMLDialogElement.prototype.close
   nativeDispatchEvent = EventTarget.prototype.dispatchEvent
   Object.defineProperty(proto, 'requestClose', {

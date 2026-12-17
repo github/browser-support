@@ -70,6 +70,36 @@ scenarios['does nothing when a closed dialog is requested twice'] = () =>
     args: ['first'],
     beforeRequest: dialog => dialog.requestClose('first'),
   })
+scenarios['does nothing when an open dialog is disconnected'] = () => {
+  const dialog = document.createElement('dialog')
+  dialog.setAttribute('open', '')
+  dialog.returnValue = 'init'
+  const log = []
+  dialog.addEventListener('cancel', () => log.push('cancel'))
+  dialog.requestClose('x')
+  log.push(`open=${dialog.open} connected=${dialog.isConnected} rv=${dialog.returnValue}`)
+  return log
+}
+for (const name of ['show', 'showModal']) {
+  scenarios[`${name}: does not close a dialog removed inside cancel`] = () => {
+    const dialog = document.createElement('dialog')
+    document.body.append(dialog)
+    try {
+      openers[name](dialog)
+      dialog.returnValue = 'initial'
+      const log = []
+      dialog.addEventListener('cancel', () => {
+        log.push('cancel')
+        dialog.remove()
+      })
+      dialog.requestClose('x')
+      log.push(`open=${dialog.open} connected=${dialog.isConnected} rv=${dialog.returnValue}`)
+      return log
+    } finally {
+      dialog.remove()
+    }
+  }
+}
 scenarios['fires cancel once when called twice'] = () => {
   const dialog = document.createElement('dialog')
   document.body.append(dialog)
