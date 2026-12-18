@@ -24,16 +24,20 @@
         ".": {
             "types": "./lib/index.d.ts",
             "default": "./lib/index.js"
+        },
+        "./globals": {
+            "types": "./globals.d.ts"
         }
     },
     "sideEffects": false,
     "files": [
-        "lib"
+        "lib",
+        "globals.d.ts"
     ],
     "scripts": {
-        "build": "tsc",
+        "build": "node node_modules/@typescript/native/bin/tsc",
         "build:docs": "node scripts/build-docs.js",
-        "check": "tsc --noEmit",
+        "check": "node node_modules/@typescript/native/bin/tsc --noEmit && node node_modules/@typescript/native/bin/tsc -p test-types",
         "check:features": "node scripts/check-features.js",
         "sync:polyfills": "node scripts/remove-unneeded-polyfills.js",
         "lint": "eslint . --ignore-path .gitignore",
@@ -52,6 +56,7 @@
         "@types/node": "^26.6.11",
         "@typescript-eslint/eslint-plugin": "^6.21.0",
         "@typescript-eslint/parser": "^6.21.0",
+        "@typescript/native": "npm:typescript@7.1.2",
         "@web/dev-server-esbuild": "^2.0.1",
         "@web/test-runner": "^1.0.1",
         "baseline-browser-mapping": "^2.11.43",

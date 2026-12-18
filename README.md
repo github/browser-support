@@ -27,6 +27,31 @@ if (!isSupported()) {
 }
 ```
 
+### TypeScript
+
+With TypeScript 7.1.2 or later, set these `compilerOptions` to get types for every API `apply()` guarantees:
+
+```json
+{
+  "compilerOptions": {
+    "lib": ["es2026", "esnext.disposable", "dom"],
+    "target": "ES2024"
+  }
+}
+```
+
+These libs already include the globals types, so you don't need the reference below. Types alone don't polyfill anything: `apply()` doesn't provide `JSON.rawJSON` or `Math.sumPrecise` at the floor, so feature-detect them before use. TypeScript 6 can't resolve the `es2026` libs.
+
+If you stay on `lib` `["es2025", "dom"]` with TypeScript 7.1.2, add the types-only globals entry instead. Put this line in a `.d.ts` file that your project includes, for example `browser-support.d.ts`:
+
+```ts
+/// <reference types="@github/browser-support/globals" />
+```
+
+It adds the `es2026.collection`, `es2026.error`, `es2026.iterator`, `es2026.typedarrays` and `esnext.disposable` libs. Listing `"@github/browser-support/globals"` in `compilerOptions.types` works only when `typeRoots` is not customized.
+
+`esnext.disposable` makes `using` and `await using` declarations type-check, but `apply()` installs only the runtime APIs, not the syntax. Have your compiler or bundler downlevel `using` and `await using` for the older browsers you support.
+
 ## Documentation site
 
 The [documentation site](https://github.github.com/browser-support/) shows which features the library relies on and which of them your browser supports. It has three sections:
@@ -57,6 +82,8 @@ Then open http://localhost:8000/.
 npm install
 npm test
 ```
+
+Type checks and builds use TypeScript 7.1.2 (installed as `@typescript/native`). ESLint's parser still requires the classic `typescript` package, which stays on TypeScript 6.
 
 ## Upgrading browser-support in Dotcom 
 
