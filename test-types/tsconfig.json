@@ -1,0 +1,13 @@
+{
+  "include": ["globals.ts"],
+  "compilerOptions": {
+    "lib": ["es2025", "dom"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "skipLibCheck": false,
+    "strict": true,
+    "target": "esnext",
+    "types": []
+  }
+}

@@ -24,16 +24,20 @@
         ".": {
             "types": "./lib/index.d.ts",
             "default": "./lib/index.js"
+        },
+        "./globals": {
+            "types": "./globals.d.ts"
         }
     },
     "sideEffects": false,
     "files": [
-        "lib"
+        "lib",
+        "globals.d.ts"
     ],
     "scripts": {
         "build": "node node_modules/@typescript/native/bin/tsc",
         "build:docs": "node scripts/build-docs.js",
-        "check": "node node_modules/@typescript/native/bin/tsc --noEmit",
+        "check": "node node_modules/@typescript/native/bin/tsc --noEmit && node node_modules/@typescript/native/bin/tsc -p test-types",
         "check:features": "node scripts/check-features.js",
         "sync:polyfills": "node scripts/remove-unneeded-polyfills.js",
         "lint": "eslint . --ignore-path .gitignore",

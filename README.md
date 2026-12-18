@@ -27,6 +27,26 @@ if (!isSupported()) {
 }
 ```
 
+### TypeScript
+
+`apply()` guarantees some APIs that TypeScript's `es2025` and `dom` libs do not declare. Add the types-only globals entry to get types for them:
+
+```json
+{
+  "compilerOptions": {
+    "types": ["@github/browser-support/globals"]
+  }
+}
+```
+
+or in any file:
+
+```ts
+/// <reference types="@github/browser-support/globals" />
+```
+
+It adds the `es2026.collection`, `es2026.error`, `es2026.iterator`, `es2026.typedarrays` and `esnext.disposable` libs.
+
 ## Documentation site
 
 The [documentation site](https://github.github.com/browser-support/) shows which features the library relies on and which of them your browser supports. It has three sections:
