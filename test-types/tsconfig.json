@@ -8,6 +8,7 @@
     "skipLibCheck": false,
     "strict": true,
     "target": "esnext",
+    "typeRoots": ["../node_modules/@github-ui/", "../node_modules/@types/"],
     "types": []
   }
 }

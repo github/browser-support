@@ -1,10 +1,6 @@
-// Triple-slash reference by path: the lint rule prefers imports, which would not load the lib references the same way.
-// eslint-disable-next-line @typescript-eslint/triple-slash-reference
-/// <reference path="../globals.d.ts" />
-
-// Compiled as a consumer with lib es2025 + dom. Each block uses an API its polyfill provides.
-// A relative path is used because TypeScript does not resolve a package's own name in a types reference.
-// scripts/globals.test.js requires a `// <polyfillKey>` label for every polyfill.
+// Compiled as a consumer (lib es2025 + dom) through the package's own `exports` map.
+// scripts/globals.test.js requires a non-empty `// <polyfillKey>` block for every polyfill.
+import type {} from '@github/browser-support/globals'
 
 // requestIdleCallback
 const idleHandle: number = requestIdleCallback(() => {})

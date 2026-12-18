@@ -29,23 +29,15 @@ if (!isSupported()) {
 
 ### TypeScript
 
-`apply()` guarantees some APIs that TypeScript's `es2025` and `dom` libs do not declare. Add the types-only globals entry to get types for them:
-
-```json
-{
-  "compilerOptions": {
-    "types": ["@github/browser-support/globals"]
-  }
-}
-```
-
-or in any file:
+`apply()` guarantees some APIs that TypeScript's `es2025` and `dom` libs do not declare. Add the types-only globals entry to get types for them. Put this line in a `.d.ts` file that your project includes, for example `browser-support.d.ts`:
 
 ```ts
 /// <reference types="@github/browser-support/globals" />
 ```
 
-It adds the `es2026.collection`, `es2026.error`, `es2026.iterator`, `es2026.typedarrays` and `esnext.disposable` libs.
+It adds the `es2026.collection`, `es2026.error`, `es2026.iterator`, `es2026.typedarrays` and `esnext.disposable` libs. Listing `"@github/browser-support/globals"` in `compilerOptions.types` works only when `typeRoots` is not customized.
+
+`esnext.disposable` makes `using` and `await using` declarations type-check, but `apply()` installs only the runtime APIs, not the syntax. Have your compiler or bundler downlevel `using` and `await using` for the older browsers you support.
 
 ## Documentation site
 
