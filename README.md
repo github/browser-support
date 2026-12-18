@@ -29,7 +29,20 @@ if (!isSupported()) {
 
 ### TypeScript
 
-`apply()` guarantees some APIs that TypeScript's `es2025` and `dom` libs do not declare. Add the types-only globals entry to get types for them. Put this line in a `.d.ts` file that your project includes, for example `browser-support.d.ts`:
+With TypeScript 7.1.2 or later, set these `compilerOptions` to get types for every API `apply()` guarantees:
+
+```json
+{
+  "compilerOptions": {
+    "lib": ["es2026", "esnext.disposable", "dom"],
+    "target": "ES2024"
+  }
+}
+```
+
+These libs already include the globals types, so you don't need the reference below. Types alone don't polyfill anything: `apply()` doesn't provide `JSON.rawJSON` or `Math.sumPrecise` at the floor, so feature-detect them before use. TypeScript 6 can't resolve the `es2026` libs.
+
+If you stay on `lib` `["es2025", "dom"]` with TypeScript 7.1.2, add the types-only globals entry instead. Put this line in a `.d.ts` file that your project includes, for example `browser-support.d.ts`:
 
 ```ts
 /// <reference types="@github/browser-support/globals" />
