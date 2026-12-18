@@ -58,6 +58,8 @@ npm install
 npm test
 ```
 
+Type checks and builds use TypeScript 7.1.2 (installed as `@typescript/native`). ESLint's parser still requires the classic `typescript` package, which stays on TypeScript 6.
+
 ## Upgrading browser-support in Dotcom 
 
 During upgrades, it is crucial to ensure that browser error reporting to Sentry is not disrupted. Use the following steps to validate this functionality:
